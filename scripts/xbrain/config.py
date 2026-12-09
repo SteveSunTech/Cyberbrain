@@ -1,4 +1,5 @@
 """Vault layout, config and state helpers. Standard library only."""
+from __future__ import annotations
 import json
 import os
 from pathlib import Path

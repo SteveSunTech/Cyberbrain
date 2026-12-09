@@ -1,4 +1,5 @@
 """X API v2 client: OAuth 2.0 PKCE login, token refresh, and GET with automatic
+from __future__ import annotations
 field fallback. Standard library only.
 
 Learning note: this is the "tool" layer of the agent. It is deterministic code
