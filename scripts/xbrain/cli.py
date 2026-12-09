@@ -86,6 +86,18 @@ def cmd_sync(a):
     print(json.dumps(run, ensure_ascii=False))
 
 
+def cmd_fill_articles(a):
+    from .sync import fill_articles
+    if a.dry_run:
+        from .normalize import all_items
+        n = sum(1 for it in all_items() if it["article"] and not it["article"]["complete"])
+        print(f"缺正文的长文 {n} 篇")
+        return
+    r = fill_articles()
+    brain.append_log("fill-articles", f"requested={r['requested']} filled={r['filled']}")
+    print(json.dumps(r, ensure_ascii=False))
+
+
 def cmd_media(a):
     from .sync import refetch_media
     n = refetch_media()
@@ -250,6 +262,7 @@ def main(argv=None):
     x = s.add_parser("sync"); x.add_argument("--full", action="store_true"); x.add_argument("--limit", type=int)
     x.add_argument("--dry-run", action="store_true"); x.set_defaults(f=cmd_sync)
     s.add_parser("media").set_defaults(f=cmd_media)
+    x = s.add_parser("fill-articles"); x.add_argument("--dry-run", action="store_true"); x.set_defaults(f=cmd_fill_articles)
     x = s.add_parser("import-web"); x.add_argument("file"); x.set_defaults(f=cmd_import)
     x = s.add_parser("pending"); x.add_argument("--limit", type=int, default=10); x.add_argument("--show", action="store_true")
     x.add_argument("--offset", type=int, default=0); x.add_argument("--ids-only", action="store_true")

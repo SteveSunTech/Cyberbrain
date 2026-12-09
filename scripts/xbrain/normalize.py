@@ -19,14 +19,20 @@ def parse_time(s):
             return None
 
 
-def _article(post, web):
-    art = dict(post.get("article") or {})
-    wart = ((web or {}).get("post") or {}).get("article") or {}
-    text = None
+def _art_text(art):
     for k in ("plain_text", "text", "body", "content"):
         if isinstance(art.get(k), str) and art[k].strip():
-            text = art[k]
-            break
+            return art[k]
+    return None
+
+
+def _article(post, web, fill=None):
+    art = dict(post.get("article") or {})
+    wart = ((web or {}).get("post") or {}).get("article") or {}
+    fart = ((fill or {}).get("post") or {}).get("article") or {}
+    text = _art_text(art) or _art_text(fart)
+    if not art and fart:
+        art = dict(fart)
     if not text and wart.get("plain_text"):
         text = wart["plain_text"]
     title = art.get("title") or post.get("article_title") or wart.get("title")
@@ -45,6 +51,7 @@ def normalize(pid, root=None, rank=None):
     if not b:
         return None
     web = read_json(bundle_path(pid, root).with_name(f"{pid}.web.json"))
+    fill = read_json(bundle_path(pid, root).with_name(f"{pid}.fill.json"))
     post, author = b["post"], b.get("author") or {}
     via = None
     rt = next((r for r in b.get("referenced", []) if r.get("type") == "retweeted"), None)
@@ -80,7 +87,7 @@ def normalize(pid, root=None, rank=None):
         "created_at": created.isoformat() if created else None,
         "text": _full_text(post),
         "thread": thread,
-        "article": _article(post, web),
+        "article": _article(post, web, fill) if not rt else _article(post, None),
         "quoted": quoted,
         "media": media,
         "metrics": {k: m.get(k, 0) for k in ("like_count", "retweet_count", "quote_count",

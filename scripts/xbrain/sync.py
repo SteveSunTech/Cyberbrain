@@ -130,6 +130,29 @@ def download_media(bundle, root=None):
     return saved
 
 
+def fill_articles(root=None, ids=None):
+    """Look up posts whose X Article body is missing (web exports only carry title + preview)
+    and store the API copy next to the bundle as <id>.fill.json. Billed per post returned."""
+    from .normalize import normalize
+    if ids is None:
+        ids = []
+        for p in (raw_dir(root) / "posts").glob("*.json"):
+            if "." in p.stem or p.with_name(f"{p.stem}.fill.json").exists():
+                continue
+            it = normalize(p.stem, root)
+            if it and it["article"] and not it["article"]["complete"]:
+                ids.append(p.stem)
+    done = 0
+    for i in range(0, len(ids), 100):
+        chunk = ids[i:i + 100]
+        res = x_api.get("/2/tweets", _params({"ids": ",".join(chunk)}))
+        includes = res.get("includes", {})
+        for post in res.get("data", []):
+            write_json(bundle_path(post["id"], root).with_name(f"{post['id']}.fill.json"), _bundle(post, includes, "api-fill"))
+            done += 1
+    return {"requested": len(ids), "filled": done}
+
+
 def refetch_media(root=None):
     """Download media for bundles whose files are missing (e.g. after a failed download)."""
     n = 0

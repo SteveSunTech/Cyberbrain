@@ -79,6 +79,23 @@ cli.main(["import-web", str(tmp / "export.json")])
 it = normalize.normalize("777")
 assert it["author"]["username"] == "bob" and it["article"]["text"] == "para1\n\npara2", it
 
+# fill missing article body via API lookup
+from xbrain import sync as S2
+(tmp / "vault/01_Sources/X收藏/_raw/posts/777.json")  # web bundle with article body already
+gql2 = [{"tweet_results": {"result": {"rest_id": "778", "core": {"user_results": {"result": {"core": {"screen_name": "bob", "name": "Bob"}}}},
+        "legacy": {"full_text": "art", "created_at": "Wed Jan 07 10:00:00 +0000 2026"},
+        "article": {"article_results": {"result": {"title": "T2", "preview_text": "pre"}}}}}}]
+(tmp / "export2.json").write_text(json.dumps(gql2))
+cli.main(["import-web", str(tmp / "export2.json")])
+assert normalize.normalize("778")["article"]["complete"] is False
+def fake_lookup(path, params=None, retries=5):
+    assert path == "/2/tweets" and params["ids"] == "778", (path, params)
+    return {"data": [{"id": "778", "text": "art", "author_id": "u2", "article": {"title": "T2", "plain_text": "full body"}}], "includes": {}}
+x_api.get = fake_lookup
+r = S2.fill_articles()
+assert r == {"requested": 1, "filled": 1}, r
+assert normalize.normalize("778")["article"]["text"] == "full body"
+
 # judge validation
 good = {"title": "测试标题", "summary": "一句话", "topic": "AI Agent 与工程", "learn_type": "实操教程",
         "scores": {"density": 18, "scarcity": 17, "reuse": 14, "logic": 13, "fit": 28}, "toxic": [], "comments": {}}
@@ -96,7 +113,7 @@ cli.main(["build"])
 site = (tmp / "vault/03_Output/site/index.html").read_text()
 assert '"grade": "S"' in site and "/*__DATA__*/" not in site
 notes = list((tmp / "vault/01_Sources/X收藏").rglob("*.md"))
-assert len(notes) == 254, len(notes)
+assert len(notes) == 255, len(notes)
 assert any("测试标题" in n.name for n in notes)
 # namecheck sees source notes => vault-wide unique names
 assert brain.name_taken(next(n for n in notes if "测试标题" in n.name).stem)
