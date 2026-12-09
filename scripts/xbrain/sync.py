@@ -107,7 +107,10 @@ def download_media(bundle, root=None):
         if m.get("type") in ("video", "animated_gif"):
             vs = [v for v in m.get("variants", []) if v.get("content_type") == "video/mp4"]
             if vs:
-                url = max(vs, key=lambda v: v.get("bit_rate", 0))["url"]
+                vs = sorted(vs, key=lambda v: v.get("bit_rate", 0))
+                q = load_config(root)["x"].get("video_quality", "medium")
+                pick = {"high": len(vs) - 1, "low": 0}.get(q, (len(vs) - 1) // 2)
+                url = vs[pick]["url"]
             else:
                 url = m.get("preview_image_url")
         if not url:

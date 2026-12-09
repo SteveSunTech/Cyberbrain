@@ -23,6 +23,7 @@ DEFAULT_CONFIG = {
         "redirect_port": 8765,         # callback http://127.0.0.1:8765/callback
         "fetch_threads": True,         # fetch the author's self-thread for thread-starters
         "download_media": True,
+        "video_quality": "medium",     # high | medium | low (mp4 bitrate variant)
     },
     "since": None,                    # keep everything; optional YYYY-MM-DD lower bound on post date
     "timezone": "America/Los_Angeles",
