@@ -32,7 +32,9 @@ def site_record(it, root, site_dir):
         note = f"{layer('sources', root).relative_to(root).as_posix()}/{(it['created_at'] or 'unknown')[:7]}/{source_note_name(it, j, root)}"
     return {
         "id": it["id"], "url": it["url"], "rank": it["bookmark_rank"] or 10**9,
-        "author": it["author"]["username"], "name": it["author"]["name"],
+        "author": it["author"]["username"], "name": it["author"]["name"], "avatar": it["author"].get("avatar"),
+        "likes": it["metrics"]["like_count"], "bookmarks": it["metrics"]["bookmark_count"],
+        "retweets": it["metrics"]["retweet_count"], "views": it["metrics"]["impression_count"],
         "created_at": it["created_at"], "hot": it["hot"], "sensitive": it["sensitive"],
         "title": j.get("title") or art.get("title") or it["text"][:60],
         "summary": j.get("summary"), "topic": j.get("topic"), "learn_type": j.get("learn_type"),

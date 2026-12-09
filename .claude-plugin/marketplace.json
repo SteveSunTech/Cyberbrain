@@ -1,7 +1,13 @@
 {
-  "name": "x-brain-local",
-  "owner": { "name": "Dixin" },
+  "name": "cyberbrain-local",
+  "owner": {
+    "name": "Dixin"
+  },
   "plugins": [
-    { "name": "x-brain", "source": "./", "description": "X 收藏第二大脑：同步、评分、学习站、周刊、多平台内容" }
+    {
+      "name": "cyberbrain",
+      "source": "./",
+      "description": "X 收藏第二大脑：同步、评分、学习站、周刊、多平台内容"
+    }
   ]
 }

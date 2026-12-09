@@ -1,4 +1,4 @@
-# x-brain · X 收藏第二大脑
+# Cyberbrain · X 收藏第二大脑
 
 把 X 收藏变成 Obsidian 第二大脑，再从里面产出内容。一个 Claude 插件 + 一个只用 Python 标准库的命令行工具。
 
@@ -19,8 +19,8 @@ X 收藏 ──sync──▶ 01_Sources/X收藏/_raw（原样存档，永不改�
 
 ## 安装（每一步都由你决定）
 
-1. 把本文件夹放到电脑上，比如 `~/x-brain`。
-2. Claude Code 里：`/plugin marketplace add ~/x-brain`，再 `/plugin install x-brain@x-brain-local`。只想试一下就用 `claude --plugin-dir ~/x-brain` 临时加载。
+1. 代码在 `~/projects/Cyberbrain`（本仓库），库在 `~/Documents/Cyberbrain`。
+2. Claude Code 里：`/plugin marketplace add ~/projects/Cyberbrain`，再 `/plugin install cyberbrain@cyberbrain-local`。只想试一下就用 `claude --plugin-dir ~/projects/Cyberbrain` 临时加载。
 3. 可选：装 Obsidian 官方技能 `/plugin marketplace add obsidianmd/obsidian-skills`，`/plugin install obsidian@obsidian-skills`，让 Claude 写出更地道的 Obsidian 语法（callout、Bases 视图）。
 4. 对 Claude 说"开始"或 `/xbrain`，它会检查状态，第一次使用会带你走初始化。
 
