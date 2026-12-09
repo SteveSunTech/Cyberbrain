@@ -10,7 +10,11 @@ from . import brain, normalize, site
 from .config import LAYERS, layer, load_config, load_state, meta_dir, read_json, save_config, token_path, vault_root
 
 TPL = Path(__file__).resolve().parents[2] / "templates" / "vault"
-WIKI_DIRS = ["concepts", "entities", "topics", "syntheses"]
+WIKI_DIRS = ["topics", "concepts", "methods", "entities", "projects", "decisions", "assets"]
+OUTPUT_DIRS = ["00_选题库", "01_内容母版", "02_平台发布/小红书", "02_平台发布/X", "02_平台发布/LinkedIn",
+               "03_周刊", "99_运营复盘", "site"]
+ROOT_FILES = ["AGENTS.md", "CLAUDE.md", "AI-START.md", "SOURCE_OF_TRUTH.md"]
+SYSTEM_FILES = ["index.md", "log.md", "写作风格.md"]
 
 
 def cmd_init(a):
@@ -18,14 +22,20 @@ def cmd_init(a):
     root.mkdir(parents=True, exist_ok=True)
     (root / ".xbrain").mkdir(exist_ok=True)
     for name in LAYERS.values():
-        (root / name).mkdir(exist_ok=True)
+        (root / name).mkdir(parents=True, exist_ok=True)
     for d in WIKI_DIRS:
         (root / LAYERS["wiki"] / d).mkdir(exist_ok=True)
-    for d in ["weekly", "posts", "site"]:
-        (root / LAYERS["outputs"] / d).mkdir(exist_ok=True)
-    for f in ["CLAUDE.md", "index.md", "log.md"]:
+    for d in OUTPUT_DIRS:
+        (root / LAYERS["outputs"] / d).mkdir(parents=True, exist_ok=True)
+    for f in ROOT_FILES:
         if not (root / f).exists():
             shutil.copy(TPL / f, root / f)
+    for f in SYSTEM_FILES:
+        if not (root / LAYERS["system"] / f).exists():
+            shutil.copy(TPL / "04_System" / f, root / LAYERS["system"] / f)
+    gi = root / ".gitignore"
+    if not gi.exists():
+        gi.write_text(".obsidian/workspace*.json\n.DS_Store\n*.tmp\n", encoding="utf-8")
     cfg = load_config(root)
     if a.client_id:
         cfg["x"]["client_id"] = a.client_id
@@ -90,8 +100,12 @@ def _pending(root, cfg):
 def cmd_pending(a):
     root = vault_root()
     items = _pending(root, load_config(root))
-    print(f"# 待评分 {len(items)} 条" + (f"，显示前 {a.limit} 条" if a.limit else ""))
-    for it in items[: a.limit or None]:
+    sel = items[a.offset: (a.offset + a.limit) if a.limit else None]
+    if a.ids_only:
+        print("\n".join(it["id"] for it in sel))
+        return
+    print(f"# 待评分 {len(items)} 条，显示第 {a.offset + 1}–{a.offset + len(sel)} 条")
+    for it in sel:
         if a.show:
             print("\n=====\n" + normalize.as_reading_text(it, a.max_chars))
         else:
@@ -99,10 +113,9 @@ def cmd_pending(a):
 
 
 def cmd_show(a):
-    it = normalize.normalize(a.id, vault_root())
-    if not it:
-        sys.exit("找不到这条收藏")
-    print(normalize.as_reading_text(it, a.max_chars))
+    for pid in a.ids:
+        it = normalize.normalize(pid, vault_root())
+        print("\n=====\n" + (normalize.as_reading_text(it, a.max_chars) if it else f"找不到 {pid}"))
 
 
 def cmd_judge(a):
@@ -161,7 +174,7 @@ def cmd_build(a):
 
 def _update_index(root, items):
     """Refresh the auto-generated stats block in index.md; the LLM owns the rest."""
-    p = root / "index.md"
+    p = layer("system", root) / "index.md"
     text = p.read_text(encoding="utf-8") if p.exists() else ""
     js = [brain.get_judgment(it["id"], root) for it in items]
     js = [j for j in js if j]
@@ -231,8 +244,9 @@ def main(argv=None):
     x.add_argument("--dry-run", action="store_true"); x.set_defaults(f=cmd_sync)
     x = s.add_parser("import-web"); x.add_argument("file"); x.set_defaults(f=cmd_import)
     x = s.add_parser("pending"); x.add_argument("--limit", type=int, default=10); x.add_argument("--show", action="store_true")
+    x.add_argument("--offset", type=int, default=0); x.add_argument("--ids-only", action="store_true")
     x.add_argument("--max-chars", type=int, default=6000); x.set_defaults(f=cmd_pending)
-    x = s.add_parser("show"); x.add_argument("id"); x.add_argument("--max-chars", type=int, default=12000); x.set_defaults(f=cmd_show)
+    x = s.add_parser("show"); x.add_argument("ids", nargs="+"); x.add_argument("--max-chars", type=int, default=12000); x.set_defaults(f=cmd_show)
     x = s.add_parser("judge"); x.add_argument("id", nargs="?"); x.add_argument("--json"); x.add_argument("--file"); x.set_defaults(f=cmd_judge)
     x = s.add_parser("taxonomy-add"); x.add_argument("kind", choices=["topic", "learn"]); x.add_argument("name")
     x.add_argument("--area"); x.set_defaults(f=cmd_tax_add)

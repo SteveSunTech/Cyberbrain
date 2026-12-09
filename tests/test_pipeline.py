@@ -22,6 +22,7 @@ def post(i, **kw):
     return p
 
 BOOKMARKS = [post(i) for i in range(250, 0, -1)]  # newest bookmark first
+BOOKMARKS[5] = post(245, text="RT @orig: old", created_at="2026-06-01T00:00:00.000Z", referenced_tweets=[{"type": "retweeted", "id": "8"}])
 BOOKMARKS[0] = post(250, note_tweet={"text": "LONG " * 200}, article={"title": "My article", "plain_text": "Article body"},
                      referenced_tweets=[{"type": "quoted", "id": "9"}], attachments={"media_keys": ["3_1"]})
 calls = []
@@ -32,8 +33,8 @@ def fake_get(path, params=None, retries=5):
         return {"data": []}
     start = int(params.get("pagination_token") or 0)
     page = BOOKMARKS[start:start + 100]
-    res = {"data": page, "includes": {"users": [{"id": "u1", "username": "alice", "name": "Alice"}],
-                                     "tweets": [{"id": "9", "text": "quoted text", "author_id": "u1"}],
+    res = {"data": page, "includes": {"users": [{"id": "u1", "username": "alice", "name": "Alice"}, {"id": "u2", "username": "orig", "name": "Orig"}],
+                                     "tweets": [{"id": "9", "text": "quoted text", "author_id": "u1"}, {"id": "8", "text": "original from 2024", "author_id": "u2", "created_at": "2024-03-03T00:00:00.000Z"}],
                                      "media": [{"media_key": "3_1", "type": "photo", "url": "https://example.invalid/a.jpg"}]},
            "meta": {}}
     if start + 100 < len(BOOKMARKS):
@@ -45,7 +46,6 @@ x_api.me = lambda: {"id": "42", "username": "dixin"}
 S.download_media = lambda b, root=None: []
 
 cli.main(["init", "--vault", os.environ["XBRAIN_VAULT"]])
-cli.main(["config-set", "since", "2026-01-01"])
 r = S.sync(full=True)
 assert r["new"] == 250 and r["reached_end"], r
 state = json.loads((tmp / "vault/.xbrain/sync_state.json").read_text())
@@ -64,6 +64,11 @@ assert state["order"][:3] == ["1303", "1302", "1301"]
 it = normalize.normalize("1250")
 assert it["text"].startswith("LONG") and it["article"]["text"] == "Article body" and it["quoted"][0]["text"] == "quoted text"
 assert it["hot"] == 2500 + 750 + 500 + 1
+
+# retweet uses the original post, its author and its date
+rt = normalize.normalize("1245")
+assert rt["created_at"].startswith("2024-03-03") and rt["author"]["username"] == "orig" and rt["retweeted_by"] == "alice", rt
+assert rt["text"] == "original from 2024"
 
 # web import: one new old bookmark (GraphQL shape)
 gql = [{"tweet_results": {"result": {"rest_id": "777", "core": {"user_results": {"result": {"core": {"screen_name": "bob", "name": "Bob"}}}},
@@ -88,13 +93,16 @@ except ValueError:
     pass
 
 cli.main(["build"])
-site = (tmp / "vault/30_outputs/site/index.html").read_text()
+site = (tmp / "vault/03_Output/site/index.html").read_text()
 assert '"grade": "S"' in site and "/*__DATA__*/" not in site
-notes = list((tmp / "vault/10_sources").rglob("*.md"))
+notes = list((tmp / "vault/01_Sources/X收藏").rglob("*.md"))
 assert len(notes) == 254, len(notes)
 assert any("测试标题" in n.name for n in notes)
 # namecheck sees source notes => vault-wide unique names
 assert brain.name_taken(next(n for n in notes if "测试标题" in n.name).stem)
-idx = (tmp / "vault/index.md").read_text()
+idx = (tmp / "vault/04_System/index.md").read_text()
 assert "已评分 2 条" in idx
+for f in ["AGENTS.md", "CLAUDE.md", "AI-START.md", "SOURCE_OF_TRUTH.md", "04_System/写作风格.md", "03_Output/00_选题库", "00_Inbox", "02_Wiki/methods"]:
+    assert (tmp / "vault" / f).exists(), f
+assert "2024" in site
 print("ALL OK", tmp)

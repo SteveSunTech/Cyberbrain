@@ -213,7 +213,8 @@ def find_similar(query, root=None, top=10):
 
 
 def append_log(kind, msg, root=None):
-    p = (root or vault_root()) / "log.md"
+    p = layer("system", root) / "log.md"
+    p.parent.mkdir(parents=True, exist_ok=True)
     stamp = dt.datetime.now().strftime("%Y-%m-%d %H:%M")
     with p.open("a", encoding="utf-8") as f:
         f.write(f"\n## [{stamp}] {kind} | {msg}\n")

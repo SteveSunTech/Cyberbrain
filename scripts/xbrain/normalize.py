@@ -46,11 +46,18 @@ def normalize(pid, root=None, rank=None):
         return None
     web = read_json(bundle_path(pid, root).with_name(f"{pid}.web.json"))
     post, author = b["post"], b.get("author") or {}
+    via = None
+    rt = next((r for r in b.get("referenced", []) if r.get("type") == "retweeted"), None)
+    if rt:  # a retweet: the original post is what matters, including its date
+        via = author.get("username")
+        post, author = rt["post"], rt.get("author") or {}
     m = post.get("public_metrics") or {}
     created = parse_time(post.get("created_at"))
     thread = [ _full_text(t) for t in b.get("thread", []) if t.get("id") != pid ]
     quoted = []
     for r in b.get("referenced", []):
+        if r is rt:
+            continue
         a = r.get("author") or {}
         quoted.append({"type": r.get("type"), "author": a.get("username"), "name": a.get("name"),
                        "text": _full_text(r["post"]),
@@ -64,7 +71,8 @@ def normalize(pid, root=None, rank=None):
     user = author.get("username") or "i"
     return {
         "id": pid,
-        "url": f"https://x.com/{user}/status/{pid}",
+        "url": f"https://x.com/{user}/status/{post.get('id', pid)}",
+        "retweeted_by": via,
         "author": {"username": author.get("username"), "name": author.get("name"),
                    "avatar": author.get("profile_image_url")},
         "created_at": created.isoformat() if created else None,

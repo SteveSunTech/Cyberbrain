@@ -28,7 +28,7 @@ h1 em{font-style:normal;color:var(--accent)}
 .fab{position:fixed;right:24px;bottom:24px;z-index:6;border:0;border-radius:999px;padding:10px 16px;background:var(--sel);color:var(--sel-ink);font:inherit;font-size:14px;box-shadow:0 6px 20px rgba(0,0,0,.18);cursor:pointer;opacity:0;pointer-events:none;transition:opacity .2s}
 .fab.show{opacity:1;pointer-events:auto}
 .row{display:flex;align-items:flex-start;gap:14px;padding:5px 0}
-.row>.label{flex:0 0 52px;color:var(--muted);font-size:13px;font-weight:600;padding-top:8px}
+.row>.label{flex:0 0 60px;color:var(--muted);font-size:13px;font-weight:600;padding-top:8px}
 .chips{display:flex;flex-wrap:wrap;gap:8px;flex:1;min-width:0}
 .chip{appearance:none;border:1px solid var(--line);background:var(--chip);color:var(--ink);border-radius:999px;padding:6px 14px;font:inherit;font-size:14px;cursor:pointer;white-space:nowrap;transition:background .15s,border-color .15s}
 .chip:hover{border-color:var(--muted)}
@@ -98,6 +98,8 @@ th{color:var(--muted);font-weight:600;font-size:12px}
     </div>
     <div class="row"><div class="label">排序</div><div class="chips" id="sort" role="group" aria-label="排序"></div></div>
     <div class="row"><div class="label">评级</div><div class="chips" id="f-grade" role="group" aria-label="评级"></div></div>
+    <div class="row"><div class="label">发帖时间</div><div class="chips" id="f-year" role="group" aria-label="发帖年份"></div></div>
+    <div class="row" id="month-row" hidden><div class="label"></div><div class="chips" id="f-month" role="group" aria-label="发帖月份"></div></div>
     <div class="row"><div class="label">主题</div><div class="chips" id="f-topic" role="group" aria-label="主题"></div></div>
     <div class="row more"><div class="label">学什么</div><div class="chips" id="f-learn" role="group" aria-label="学什么"></div></div>
     <div class="row more"><div class="label">作者</div><div class="chips" id="f-author" role="group" aria-label="作者"></div></div>
@@ -122,11 +124,12 @@ const D = JSON.parse(document.getElementById('data').textContent);
 const items = D.items;
 const GL = {S:'S 级 · 必读',A:'A 级 · 值得看',B:'B 级 · 鸡肋',C:'C 级 · 可跳过'};
 const SORTS = [['hot','🔥 最爆'],['new','🕒 最新'],['score','⭐ 评分最高'],['saved','📌 收藏顺序']];
-const st = {q:'',sort:'saved',grade:null,topic:null,learn:null,author:null,adult:false,outdated:false};
+const st = {q:'',sort:'saved',year:null,month:null,grade:null,topic:null,learn:null,author:null,adult:false,outdated:false};
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const fmtDate = s => s ? s.slice(0,10) : '';
 const k = n => n >= 10000 ? (n/10000).toFixed(1)+'万' : n >= 1000 ? (n/1000).toFixed(1)+'k' : n;
+items.forEach(it => { it.year = (it.created_at||'').slice(0,4) || null; it.month = (it.created_at||'').slice(0,7) || null; });
 items.forEach(it => it._hay = [it.title,it.summary,it.text,it.article_title,it.article_text,it.author,it.name,it.topic,it.learn_type].join(' ').toLowerCase());
 
 // URL hash keeps filters shareable and survives reloads
@@ -138,6 +141,8 @@ function base(skip){ // items matching every filter except `skip`, for faceted c
   return items.filter(it =>
     (st.adult || !it.sensitive) && (st.outdated || !it.outdated) &&
     (!q || q.split(/\s+/).every(t => it._hay.includes(t))) &&
+    (skip==='year' || !st.year || it.year===st.year) &&
+    (skip==='month' || !st.month || it.month===st.month) &&
     (skip==='grade' || !st.grade || (it.grade||'none')===st.grade) &&
     (skip==='topic' || !st.topic || it.topic===st.topic) &&
     (skip==='learn' || !st.learn || it.learn_type===st.learn) &&
@@ -146,6 +151,7 @@ function base(skip){ // items matching every filter except `skip`, for faceted c
 function facet(el, key, values, label){
   const pool = base(key), counts = {};
   pool.forEach(it => { const v = key==='grade' ? (it.grade||'none') : key==='learn' ? it.learn_type : it[key]; if (v) counts[v] = (counts[v]||0)+1; });
+  if (key==='month' && st.year) for (const m of Object.keys(counts)) if (!m.startsWith(st.year)) delete counts[m];
   const btn = (v, text, n) => `<button class="chip" aria-pressed="${st[key]===v}" data-k="${key}" data-v="${esc(v??'')}" ${n===0&&st[key]!==v?'disabled':''}>${esc(text)}${n!=null?`<span class="n">${n}</span>`:''}</button>`;
   el.innerHTML = btn(null,'全部',pool.length) + values.filter(v => counts[v] || st[key]===v).map(v => btn(v, label ? label(v) : v, counts[v]||0)).join('');
 }
@@ -169,6 +175,10 @@ function card(it){
 function more(){ const next = view.slice(shown, shown+PAGE); $('#grid').insertAdjacentHTML('beforeend', next.map(card).join('')); shown += next.length; }
 function render(){
   document.querySelectorAll('#sort .chip').forEach(b => b.setAttribute('aria-pressed', b.dataset.v===st.sort));
+  const years = [...new Set(items.map(it=>it.year).filter(Boolean))].sort().reverse();
+  facet($('#f-year'),'year',years, v => v+' 年');
+  $('#month-row').hidden = !st.year;
+  if (st.year){ const months = [...new Set(items.map(it=>it.month).filter(m=>m&&m.startsWith(st.year)))].sort(); facet($('#f-month'),'month',months, v => +v.slice(5)+' 月'); }
   facet($('#f-grade'),'grade',['S','A','B','C','none'], v => v==='none' ? '未评分' : GL[v]);
   facet($('#f-topic'),'topic',D.topics);
   facet($('#f-learn'),'learn',D.learn_types);
@@ -177,7 +187,7 @@ function render(){
   view = sorted(base(null)); shown = 0; $('#grid').innerHTML = ''; more();
   $('#count').textContent = `共 ${view.length} 条`;
   $('#empty').hidden = view.length > 0;
-  $('#reset').hidden = !(st.q||st.grade||st.topic||st.learn||st.author);
+  $('#reset').hidden = !(st.q||st.year||st.month||st.grade||st.topic||st.learn||st.author);
   $('#adult-n').textContent = D.adult_count ? `(${D.adult_count} 条，默认隐藏)` : '';
   writeHash();
 }
@@ -189,7 +199,7 @@ function openItem(id){
   $('#dlg-body').innerHTML = `<button class="close" aria-label="关闭" onclick="dlg.close()">×</button>
     ${it.grade?`<span class="badge ${it.grade}">${GL[it.grade]} · ${it.score}/100</span>`:'<span class="badge none">未评分</span>'}
     <h2>${esc(it.title)}</h2>
-    <div class="meta">@${esc(it.author)} ${esc(it.name||'')} · ${fmtDate(it.created_at)} · ${esc(it.topic||'')} · ${esc(it.learn_type||'')}</div>
+    <div class="meta">@${esc(it.author)} ${esc(it.name||'')} · ${fmtDate(it.created_at)}${it.retweeted_by?` · 经 @${esc(it.retweeted_by)} 转推`:''} · ${esc(it.topic||'')} · ${esc(it.learn_type||'')}</div>
     ${it.summary?`<div class="verdict"><b>一句话脱水结论：</b>${esc(it.summary)}</div>`:''}
     ${rows?`<table><tr><th>评估维度</th><th>得分</th><th>点评</th></tr>${rows}</table>`:''}
     ${it.concepts&&it.concepts.length?`<div class="tags" style="margin-bottom:16px">${it.concepts.map(c=>`<span>${esc(c)}</span>`).join('')}</div>`:''}
@@ -203,7 +213,7 @@ const dlg = $('#dlg');
 dlg.addEventListener('click', e => { if (e.target===dlg) dlg.close(); });
 $('#sort').innerHTML = SORTS.map(([v,t]) => `<button class="chip" data-k="sort" data-v="${v}">${t}</button>`).join('');
 document.addEventListener('click', e => {
-  const b = e.target.closest('.chip'); if (b && b.dataset.k){ const key=b.dataset.k, v=b.dataset.v||null; st[key] = key==='sort' ? v : (st[key]===v ? null : v); render(); return; }
+  const b = e.target.closest('.chip'); if (b && b.dataset.k){ const key=b.dataset.k, v=b.dataset.v||null; st[key] = key==='sort' ? v : (st[key]===v ? null : v); if (key==='year') st.month = null; render(); return; }
   const c = e.target.closest('.card'); if (c) openItem(c.dataset.id);
 });
 document.addEventListener('keydown', e => {
@@ -214,7 +224,7 @@ let t; $('#q').addEventListener('input', e => { clearTimeout(t); t = setTimeout(
 $('#adult').addEventListener('change', e => { st.adult = e.target.checked; render(); });
 $('#outdated').addEventListener('change', e => { st.outdated = e.target.checked; render(); });
 $('#expand').addEventListener('click', () => { const o = $('#bar').classList.toggle('open'); $('#expand').setAttribute('aria-expanded', o); $('#expand').textContent = o ? '收起 ▴' : '更多筛选 ▾'; });
-$('#reset').addEventListener('click', () => { Object.assign(st,{q:'',grade:null,topic:null,learn:null,author:null}); $('#q').value=''; render(); });
+$('#reset').addEventListener('click', () => { Object.assign(st,{q:'',year:null,month:null,grade:null,topic:null,learn:null,author:null}); $('#q').value=''; render(); });
 new IntersectionObserver(es => { if (es[0].isIntersecting && shown < view.length) more(); }, {rootMargin:'600px'}).observe($('#sentinel'));
 const fab = $('#fab');
 new IntersectionObserver(es => fab.classList.toggle('show', !es[0].isIntersecting)).observe($('#bar'));

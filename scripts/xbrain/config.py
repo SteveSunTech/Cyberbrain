@@ -4,11 +4,15 @@ import os
 from pathlib import Path
 
 # Four layers of the vault (see docs/DESIGN.md)
+# Five layers of the vault (see docs/DESIGN.md and the vault's AGENTS.md)
 LAYERS = {
-    "raw": "00_raw",          # immutable source data (API responses, exports, media)
-    "sources": "10_sources",  # one note per bookmark, generated + LLM judgments
-    "wiki": "20_wiki",        # LLM-maintained knowledge pages (concepts / entities / topics)
-    "outputs": "30_outputs",  # weekly digests, platform posts, the website
+    "inbox": "00_Inbox",            # quick capture, not yet sorted
+    "sources": "01_Sources/X收藏",   # one note per bookmark, generated from raw + judgment
+    "raw": "01_Sources/X收藏/_raw",  # immutable: API responses, web exports, media
+    "manual": "01_Sources/手动收藏",  # things Dixin saves by hand (kept as-is)
+    "wiki": "02_Wiki",              # long-term distilled knowledge
+    "outputs": "03_Output",         # topics pool, drafts, platform posts, weekly, site
+    "system": "04_System",          # index, log, style guide, templates
 }
 
 DEFAULT_CONFIG = {
@@ -19,7 +23,7 @@ DEFAULT_CONFIG = {
         "fetch_threads": True,         # fetch the author's self-thread for thread-starters
         "download_media": True,
     },
-    "since": "2026-01-01",            # only process posts created on/after this date
+    "since": None,                    # keep everything; optional YYYY-MM-DD lower bound on post date
     "timezone": "America/Los_Angeles",
     "owner_handle": "",
     "sync": {"schedule": None, "last_run": None},

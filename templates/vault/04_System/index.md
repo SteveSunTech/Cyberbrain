@@ -1,6 +1,6 @@
 # 总目录
 
-Claude 查询时先读这里。下面的统计块由 `xbrain build` 自动更新，其余部分由 Claude 维护：每个主题列出最重要的 wiki 页和一句话说明。
+Agent 查询时先读这里（Karpathy 的 index 思路）。下面的统计块由 `xbrain build` 自动更新，其余部分由 Claude 维护：每个主题列出最重要的 wiki 页和一句话说明。
 
 ## 主题
 

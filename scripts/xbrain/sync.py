@@ -36,7 +36,7 @@ def _params(extra=None):
 
 
 def raw_dir(root=None) -> Path:
-    return layer("raw", root) / "x"
+    return layer("raw", root)
 
 
 def bundle_path(pid, root=None) -> Path:
@@ -114,7 +114,7 @@ def download_media(bundle, root=None):
             except Exception as e:  # media failure must not stop the sync
                 print(f"  媒体下载失败 {url}: {e}")
                 continue
-        saved.append(str(dest.relative_to(layer("raw", root).parent)))
+        saved.append(dest.relative_to(layer("raw", root).parents[2]).as_posix())
     return saved
 
 

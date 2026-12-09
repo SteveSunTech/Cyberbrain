@@ -7,7 +7,7 @@ description: 把本周最有价值的 X 收藏做成一期好看的周刊（HTML
 
 1. `$XB weekly-data --days 7 --top 8` 取本周新增收藏里评分最高的条目（JSON）。少于 3 条就告诉用户本周素材不够，问要不要扩到 14 天。
 2. 选 4–6 条，S 级优先。每条 `$XB show <id>` 读原文，不要只看摘要写。
-3. 写周刊规格文件 `30_outputs/weekly/<YYYY>-W<周数>.json`：
+3. 写周刊规格文件 `03_Output/03_周刊/<YYYY>-W<周数>.json`：
 
 ```json
 {
@@ -24,6 +24,6 @@ description: 把本周最有价值的 X 收藏做成一期好看的周刊（HTML
 }
 ```
 
-4. `$XB weekly-render 30_outputs/weekly/<文件>.json` 生成同名 HTML。
-5. 写作风格遵守 xbrain-post 技能里的"去 AI 味"规则。
+4. `$XB weekly-render 03_Output/03_周刊/<文件>.json` 生成同名 HTML。
+5. 写作风格遵守库里的 `04_System/写作风格.md`。
 6. 告诉用户文件路径，`$XB log weekly "<期号>"`。

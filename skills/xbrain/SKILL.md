@@ -39,8 +39,11 @@ export XBRAIN_VAULT="<库路径>"                         # 每条命令前都�
    - 拿到 Client ID 后 `$XB x-login --client-id <ID>`，浏览器会弹出授权页。
 3. **全量拉取**：先 `$XB sync --limit 20` 小测，检查 `$XB show <id>` 里长推、长文、引用、图片是否完整；没问题再 `$XB sync --full`。
    - 如果提示只返回了约 800 条，或长文正文缺失：引导用户用浏览器脚本 twitter-web-exporter 导出书签 JSON（装脚本前先征得同意），再 `$XB import-web <文件>`。
-4. **处理**：按 xbrain-score 技能逐批评分分类（每批 10 条），按 xbrain-ingest 技能建 wiki。条数多时先告诉用户预计批次，允许分几次完成。
-5. **生成网站**：`$XB build`，告诉用户打开 `30_outputs/site/index.html`。
+4. **处理**：先在主会话按 xbrain-score 技能评 10 条，给用户看结果确认评分尺度。之后：
+   - 待评分 ≤ 50 条：主会话自己分批评。
+   - 待评分更多：`$XB pending --ids-only --limit 0` 拿到全部 ID，切成每份 25 条，并行派出 3–4 个 `xbrain-scorer` 子 agent（告诉每个它的 ID 名单、库路径、xbrain-score 技能文件路径），一轮结束再派下一轮。子 agent 之间不需要共享对话，它们共享的是库里的文件：同一份 AGENTS.md、同一份评分规则、同一个 judgments 目录。
+   - 评分全部完成后，主会话按 xbrain-ingest 技能建 wiki（这一步要全局视角查重，不并行）。
+5. **生成网站**：`$XB build`，告诉用户打开 `03_Output/site/index.html`。
 6. **完成提醒**：说初始化完成，再问两件事：
    - 自动同步频率：每晚 / 每 3 天 / 每周 / 不自动。
    - 是否每天产出内容：哪些平台（小红书、X、LinkedIn…）、每天几篇、几点开始。
@@ -50,7 +53,7 @@ export XBRAIN_VAULT="<库路径>"                         # 每条命令前都�
 
 1. `$XB sync`：从上次的位置拉到最新。脚本会一直翻页，直到连续 30 条都是已存的收藏，或到达列表末尾，保证不漏。
 2. 对新增条目跑评分和 wiki 入库。
-3. `$XB build` 更新来源笔记、index.md 统计和网站。
+3. `$XB build` 更新来源笔记、`04_System/index.md` 统计和网站。
 4. 汇报：新增几条、S/A 级各几条、标题列表。
 
 ## 定时任务

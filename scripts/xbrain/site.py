@@ -29,7 +29,7 @@ def site_record(it, root, site_dir):
     art = it["article"] or {}
     note = None
     if j:
-        note = f"{layer('sources', root).name}/{(it['created_at'] or 'unknown')[:7]}/{source_note_name(it, j, root)}"
+        note = f"{layer('sources', root).relative_to(root).as_posix()}/{(it['created_at'] or 'unknown')[:7]}/{source_note_name(it, j, root)}"
     return {
         "id": it["id"], "url": it["url"], "rank": it["bookmark_rank"] or 10**9,
         "author": it["author"]["username"], "name": it["author"]["name"],
@@ -38,7 +38,7 @@ def site_record(it, root, site_dir):
         "summary": j.get("summary"), "topic": j.get("topic"), "learn_type": j.get("learn_type"),
         "score": j.get("total"), "grade": j.get("grade"), "scores": j.get("scores"),
         "comments": j.get("comments"), "toxic": j.get("toxic"), "toxic_total": j.get("toxic_total"),
-        "concepts": j.get("concepts"), "outdated": bool(j.get("outdated")), "adult": bool(j.get("adult")),
+        "concepts": j.get("concepts"), "retweeted_by": it.get("retweeted_by"), "outdated": bool(j.get("outdated")), "adult": bool(j.get("adult")),
         "text": it["text"], "thread": it["thread"], "quoted": it["quoted"],
         "is_article": bool(it["article"]), "article_title": art.get("title"), "article_text": art.get("text"),
         "thread_len": 1 + len(it["thread"]), "media": media, "thumb": thumb, "note": note,
