@@ -1,0 +1,252 @@
+"""xbrain command line. Every command is deterministic; the LLM calls these as tools."""
+import argparse
+import datetime as dt
+import json
+import shutil
+import sys
+from pathlib import Path
+
+from . import brain, normalize, site
+from .config import LAYERS, layer, load_config, load_state, meta_dir, read_json, save_config, token_path, vault_root
+
+TPL = Path(__file__).resolve().parents[2] / "templates" / "vault"
+WIKI_DIRS = ["concepts", "entities", "topics", "syntheses"]
+
+
+def cmd_init(a):
+    root = Path(a.vault).expanduser().resolve() if a.vault else vault_root()
+    root.mkdir(parents=True, exist_ok=True)
+    (root / ".xbrain").mkdir(exist_ok=True)
+    for name in LAYERS.values():
+        (root / name).mkdir(exist_ok=True)
+    for d in WIKI_DIRS:
+        (root / LAYERS["wiki"] / d).mkdir(exist_ok=True)
+    for d in ["weekly", "posts", "site"]:
+        (root / LAYERS["outputs"] / d).mkdir(exist_ok=True)
+    for f in ["CLAUDE.md", "index.md", "log.md"]:
+        if not (root / f).exists():
+            shutil.copy(TPL / f, root / f)
+    cfg = load_config(root)
+    if a.client_id:
+        cfg["x"]["client_id"] = a.client_id
+    save_config(cfg, root)
+    brain.taxonomy(root)
+    brain.append_log("init", "vault initialized", root)
+    print(f"已初始化: {root}")
+
+
+def cmd_status(a):
+    root = vault_root()
+    init = (meta_dir(root) / "config.json").exists()
+    out = {"vault": str(root), "initialized": init}
+    if init:
+        cfg = load_config(root)
+        state = load_state(root)
+        items = normalize.all_items(root, cfg.get("since"))
+        judged = sum(1 for it in items if brain.get_judgment(it["id"], root))
+        out.update({
+            "x_client_id_set": bool(cfg["x"].get("client_id")),
+            "x_logged_in": token_path().exists(),
+            "bookmarks_stored": len(state["known"]),
+            "in_scope_since": cfg.get("since"), "in_scope": len(items),
+            "judged": judged, "pending": len(items) - judged,
+            "last_sync": cfg["sync"].get("last_run"), "sync_schedule": cfg["sync"].get("schedule"),
+            "content": cfg.get("content"),
+            "first_run": len(state["known"]) == 0,
+        })
+    print(json.dumps(out, ensure_ascii=False, indent=2))
+
+
+def cmd_login(a):
+    from . import x_api
+    cfg = load_config()
+    cid = a.client_id or cfg["x"].get("client_id")
+    if not cid:
+        sys.exit("需要 X 应用的 Client ID：xbrain x-login --client-id <ID>")
+    cfg["x"]["client_id"] = cid
+    save_config(cfg)
+    x_api.login(cid, cfg["x"].get("redirect_port", 8765))
+    print("登录成功，令牌保存在", token_path())
+
+
+def cmd_sync(a):
+    from .sync import sync
+    run = sync(full=a.full, limit=a.limit, dry_run=a.dry_run)
+    brain.append_log("sync", f"{run['mode']} new={run['new']} seen={run['seen']} end={run['reached_end']}")
+    print(json.dumps(run, ensure_ascii=False))
+
+
+def cmd_import(a):
+    from .webimport import import_file
+    r = import_file(a.file)
+    brain.append_log("import-web", f"{Path(a.file).name} added={r['added']} enriched={r['enriched']}")
+    print(json.dumps(r, ensure_ascii=False))
+
+
+def _pending(root, cfg):
+    return [it for it in normalize.all_items(root, cfg.get("since")) if not brain.get_judgment(it["id"], root)]
+
+
+def cmd_pending(a):
+    root = vault_root()
+    items = _pending(root, load_config(root))
+    print(f"# 待评分 {len(items)} 条" + (f"，显示前 {a.limit} 条" if a.limit else ""))
+    for it in items[: a.limit or None]:
+        if a.show:
+            print("\n=====\n" + normalize.as_reading_text(it, a.max_chars))
+        else:
+            print(it["id"], f"@{it['author']['username']}", (it["text"] or "")[:60].replace("\n", " "))
+
+
+def cmd_show(a):
+    it = normalize.normalize(a.id, vault_root())
+    if not it:
+        sys.exit("找不到这条收藏")
+    print(normalize.as_reading_text(it, a.max_chars))
+
+
+def cmd_judge(a):
+    raw = Path(a.file).read_text(encoding="utf-8") if a.file else a.json
+    data = json.loads(raw)
+    batch = data if isinstance(data, list) else [dict(data, id=a.id)]
+    ok, bad = 0, []
+    for d in batch:
+        pid = d.pop("id", None)
+        try:
+            j = brain.set_judgment(pid, d)
+            ok += 1
+            print(f"{pid}: {j['total']} {j['grade']}")
+        except ValueError as e:
+            bad.append(pid)
+            print(f"{pid}: 错误 {e}")
+    if bad:
+        sys.exit(1)
+
+
+def cmd_tax_add(a):
+    root = vault_root()
+    t = brain.taxonomy(root)
+    if a.kind == "topic":
+        if a.name not in [x["name"] for x in t["topics"]]:
+            t["topics"].append({"name": a.name, "area": a.area or "其他"})
+    elif a.name not in t["learn_types"]:
+        t["learn_types"].append(a.name)
+    from .config import write_json
+    write_json(meta_dir(root) / "taxonomy.json", t)
+    brain.append_log("taxonomy", f"add {a.kind} {a.name}")
+    print("已添加")
+
+
+def cmd_find(a):
+    for s, p in brain.find_similar(a.query):
+        print(f"{s:4d}  {p}")
+
+
+def cmd_namecheck(a):
+    taken = brain.all_note_names().get(a.name.strip().lower())
+    print(f"已存在: {taken}" if taken else "可用")
+    sys.exit(1 if taken else 0)
+
+
+def cmd_build(a):
+    root = vault_root()
+    cfg = load_config(root)
+    items = normalize.all_items(root, cfg.get("since"))
+    n = brain.write_source_notes(items, root)
+    out = site.build_site(items, root)
+    _update_index(root, items)
+    brain.append_log("build", f"notes_changed={n} site={out.relative_to(root)}")
+    print(f"笔记更新 {n} 篇；网站: {out}")
+
+
+def _update_index(root, items):
+    """Refresh the auto-generated stats block in index.md; the LLM owns the rest."""
+    p = root / "index.md"
+    text = p.read_text(encoding="utf-8") if p.exists() else ""
+    js = [brain.get_judgment(it["id"], root) for it in items]
+    js = [j for j in js if j]
+    by = {}
+    for j in js:
+        by.setdefault(j["topic"], []).append(j)
+    lines = ["<!-- xbrain:stats:start -->", f"收藏 {len(items)} 条，已评分 {len(js)} 条。", "",
+             "| 主题 | 数量 | S | A |", "| --- | --- | --- | --- |"]
+    for t, lst in sorted(by.items(), key=lambda x: -len(x[1])):
+        lines.append(f"| [[{t}]] | {len(lst)} | {sum(j['grade']=='S' for j in lst)} | {sum(j['grade']=='A' for j in lst)} |")
+    lines.append("<!-- xbrain:stats:end -->")
+    block = "\n".join(lines)
+    if "<!-- xbrain:stats:start -->" in text:
+        pre, rest = text.split("<!-- xbrain:stats:start -->", 1)
+        post = rest.split("<!-- xbrain:stats:end -->", 1)[-1]
+        text = pre + block + post
+    else:
+        text = text.rstrip() + "\n\n" + block + "\n"
+    p.write_text(text, encoding="utf-8")
+
+
+def cmd_weekly_data(a):
+    root = vault_root()
+    state = load_state(root)
+    since = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=a.days)).isoformat()
+    ids = [i for i, k in state["known"].items() if k.get("first_seen", "") >= since]
+    rows = []
+    for pid in ids:
+        j = brain.get_judgment(pid, root)
+        it = normalize.normalize(pid, root)
+        if j and it:
+            rows.append({"id": pid, "url": it["url"], "author": it["author"]["username"], "score": j["total"],
+                         "grade": j["grade"], "title": j["title"], "summary": j["summary"], "topic": j["topic"]})
+    rows.sort(key=lambda r: -r["score"])
+    print(json.dumps(rows[: a.top], ensure_ascii=False, indent=2))
+
+
+def cmd_weekly_render(a):
+    print(site.render_weekly(a.spec))
+
+
+def cmd_log(a):
+    brain.append_log(a.kind, a.msg)
+
+
+def cmd_config(a):
+    cfg = load_config()
+    cur = cfg
+    keys = a.key.split(".")
+    for k in keys[:-1]:
+        cur = cur.setdefault(k, {})
+    try:
+        cur[keys[-1]] = json.loads(a.value)
+    except json.JSONDecodeError:
+        cur[keys[-1]] = a.value
+    save_config(cfg)
+    print(json.dumps(cfg, ensure_ascii=False, indent=2))
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="xbrain")
+    s = p.add_subparsers(dest="cmd", required=True)
+    x = s.add_parser("init"); x.add_argument("--vault"); x.add_argument("--client-id"); x.set_defaults(f=cmd_init)
+    s.add_parser("status").set_defaults(f=cmd_status)
+    x = s.add_parser("x-login"); x.add_argument("--client-id"); x.set_defaults(f=cmd_login)
+    x = s.add_parser("sync"); x.add_argument("--full", action="store_true"); x.add_argument("--limit", type=int)
+    x.add_argument("--dry-run", action="store_true"); x.set_defaults(f=cmd_sync)
+    x = s.add_parser("import-web"); x.add_argument("file"); x.set_defaults(f=cmd_import)
+    x = s.add_parser("pending"); x.add_argument("--limit", type=int, default=10); x.add_argument("--show", action="store_true")
+    x.add_argument("--max-chars", type=int, default=6000); x.set_defaults(f=cmd_pending)
+    x = s.add_parser("show"); x.add_argument("id"); x.add_argument("--max-chars", type=int, default=12000); x.set_defaults(f=cmd_show)
+    x = s.add_parser("judge"); x.add_argument("id", nargs="?"); x.add_argument("--json"); x.add_argument("--file"); x.set_defaults(f=cmd_judge)
+    x = s.add_parser("taxonomy-add"); x.add_argument("kind", choices=["topic", "learn"]); x.add_argument("name")
+    x.add_argument("--area"); x.set_defaults(f=cmd_tax_add)
+    x = s.add_parser("find"); x.add_argument("query"); x.set_defaults(f=cmd_find)
+    x = s.add_parser("namecheck"); x.add_argument("name"); x.set_defaults(f=cmd_namecheck)
+    s.add_parser("build").set_defaults(f=cmd_build)
+    x = s.add_parser("weekly-data"); x.add_argument("--days", type=int, default=7); x.add_argument("--top", type=int, default=8)
+    x.set_defaults(f=cmd_weekly_data)
+    x = s.add_parser("weekly-render"); x.add_argument("spec"); x.set_defaults(f=cmd_weekly_render)
+    x = s.add_parser("log"); x.add_argument("kind"); x.add_argument("msg"); x.set_defaults(f=cmd_log)
+    x = s.add_parser("config-set"); x.add_argument("key"); x.add_argument("value"); x.set_defaults(f=cmd_config)
+    a = p.parse_args(argv)
+    a.f(a)
+
+
+if __name__ == "__main__":
+    main()

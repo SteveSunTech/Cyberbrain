@@ -1,0 +1,100 @@
+"""End-to-end test with a fake X API: sync (full + incremental), web import,
+judge validation, build notes + site. Run: python3 tests/test_pipeline.py"""
+import json
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+tmp = Path(tempfile.mkdtemp())
+os.environ["XBRAIN_VAULT"] = str(tmp / "vault")
+os.environ["XDG_CONFIG_HOME"] = str(tmp / "cfg")
+
+from xbrain import cli, x_api, sync as S, brain, normalize  # noqa: E402
+
+def post(i, **kw):
+    p = {"id": str(1000 + i), "text": f"post {i} about agents", "author_id": "u1", "created_at": f"2026-0{1 + i % 9}-1{i % 9}T10:00:00.000Z",
+         "conversation_id": str(1000 + i),
+         "public_metrics": {"like_count": i * 10, "retweet_count": i, "quote_count": 1, "reply_count": 0, "bookmark_count": i * 3}}
+    p.update(kw)
+    return p
+
+BOOKMARKS = [post(i) for i in range(250, 0, -1)]  # newest bookmark first
+BOOKMARKS[0] = post(250, note_tweet={"text": "LONG " * 200}, article={"title": "My article", "plain_text": "Article body"},
+                     referenced_tweets=[{"type": "quoted", "id": "9"}], attachments={"media_keys": ["3_1"]})
+calls = []
+
+def fake_get(path, params=None, retries=5):
+    calls.append(path)
+    if "search" in path:
+        return {"data": []}
+    start = int(params.get("pagination_token") or 0)
+    page = BOOKMARKS[start:start + 100]
+    res = {"data": page, "includes": {"users": [{"id": "u1", "username": "alice", "name": "Alice"}],
+                                     "tweets": [{"id": "9", "text": "quoted text", "author_id": "u1"}],
+                                     "media": [{"media_key": "3_1", "type": "photo", "url": "https://example.invalid/a.jpg"}]},
+           "meta": {}}
+    if start + 100 < len(BOOKMARKS):
+        res["meta"]["next_token"] = str(start + 100)
+    return res
+
+x_api.get = fake_get
+x_api.me = lambda: {"id": "42", "username": "dixin"}
+S.download_media = lambda b, root=None: []
+
+cli.main(["init", "--vault", os.environ["XBRAIN_VAULT"]])
+cli.main(["config-set", "since", "2026-01-01"])
+r = S.sync(full=True)
+assert r["new"] == 250 and r["reached_end"], r
+state = json.loads((tmp / "vault/.xbrain/sync_state.json").read_text())
+assert state["order"][0] == "1250" and len(state["order"]) == 250
+
+# incremental: 3 new bookmarks on top, plus the newest old one was un-bookmarked
+BOOKMARKS[:] = [post(i) for i in (303, 302, 301)] + BOOKMARKS[1:]
+calls.clear()
+r = S.sync()
+assert r["new"] == 3, r
+assert r["pages"] == 1, "should stop after 30 consecutive known ids"
+state = json.loads((tmp / "vault/.xbrain/sync_state.json").read_text())
+assert state["order"][:3] == ["1303", "1302", "1301"]
+
+# normalization of the rich post
+it = normalize.normalize("1250")
+assert it["text"].startswith("LONG") and it["article"]["text"] == "Article body" and it["quoted"][0]["text"] == "quoted text"
+assert it["hot"] == 2500 + 750 + 500 + 1
+
+# web import: one new old bookmark (GraphQL shape)
+gql = [{"tweet_results": {"result": {"rest_id": "777", "core": {"user_results": {"result": {"core": {"screen_name": "bob", "name": "Bob"}}}},
+        "legacy": {"full_text": "old gem", "created_at": "Wed Jan 07 10:00:00 +0000 2026", "favorite_count": 5},
+        "article": {"article_results": {"result": {"title": "T", "content_state": {"blocks": [{"text": "para1"}, {"text": "para2"}]}}}}}}}]
+(tmp / "export.json").write_text(json.dumps(gql))
+cli.main(["import-web", str(tmp / "export.json")])
+it = normalize.normalize("777")
+assert it["author"]["username"] == "bob" and it["article"]["text"] == "para1\n\npara2", it
+
+# judge validation
+good = {"title": "测试标题", "summary": "一句话", "topic": "AI Agent 与工程", "learn_type": "实操教程",
+        "scores": {"density": 18, "scarcity": 17, "reuse": 14, "logic": 13, "fit": 28}, "toxic": [], "comments": {}}
+j = brain.set_judgment("1250", dict(good))
+assert j["total"] == 90 and j["grade"] == "S"
+j = brain.set_judgment("1249", dict(good, toxic=[{"type": "soft_ad", "points": -15}]))
+assert j["total"] == 75 and j["grade"] == "A"
+try:
+    brain.set_judgment("1248", dict(good, topic="不存在"))
+    raise AssertionError("bad topic accepted")
+except ValueError:
+    pass
+
+cli.main(["build"])
+site = (tmp / "vault/30_outputs/site/index.html").read_text()
+assert '"grade": "S"' in site and "/*__DATA__*/" not in site
+notes = list((tmp / "vault/10_sources").rglob("*.md"))
+assert len(notes) == 254, len(notes)
+assert any("测试标题" in n.name for n in notes)
+# namecheck sees source notes => vault-wide unique names
+assert brain.name_taken(next(n for n in notes if "测试标题" in n.name).stem)
+idx = (tmp / "vault/index.md").read_text()
+assert "已评分 2 条" in idx
+print("ALL OK", tmp)

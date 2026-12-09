@@ -1,0 +1,6 @@
+{
+  "name": "x-brain",
+  "version": "0.1.0",
+  "description": "把 X 收藏变成 Obsidian 第二大脑：增量同步、ChainEpic 评分分类、个人学习站、周刊和多平台内容产出。",
+  "author": { "name": "Dixin" }
+}
