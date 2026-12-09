@@ -53,7 +53,9 @@ def normalize(pid, root=None, rank=None):
         post, author = rt["post"], rt.get("author") or {}
     m = post.get("public_metrics") or {}
     created = parse_time(post.get("created_at"))
-    thread = [ _full_text(t) for t in b.get("thread", []) if t.get("id") != pid ]
+    aid = post.get("author_id")
+    thread = [_full_text(t) for t in b.get("thread", []) if t.get("id") != pid
+              and t.get("author_id", aid) == aid and t.get("in_reply_to_user_id") in (None, aid)]
     quoted = []
     for r in b.get("referenced", []):
         if r is rt:

@@ -84,7 +84,11 @@ def fetch_thread(bundle):
             if e.status in (400, 403, 404):
                 continue
             raise
-        items = sorted(res.get("data", []), key=lambda t: t["created_at"])
+        aid = post.get("author_id")
+        # Keep only the author's own chain: posts replying to themselves, not replies to commenters.
+        items = sorted((t for t in res.get("data", [])
+                        if t.get("author_id", aid) == aid and t.get("in_reply_to_user_id") in (None, aid)),
+                       key=lambda t: t["created_at"])
         if items:
             bundle["thread"] = items
             bundle["thread_includes"] = res.get("includes", {})
