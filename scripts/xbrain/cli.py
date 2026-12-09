@@ -86,6 +86,13 @@ def cmd_sync(a):
     print(json.dumps(run, ensure_ascii=False))
 
 
+def cmd_media(a):
+    from .sync import refetch_media
+    n = refetch_media()
+    brain.append_log("media", f"refetched media for {n} posts")
+    print(f"补下载了 {n} 条收藏的媒体")
+
+
 def cmd_import(a):
     from .webimport import import_file
     r = import_file(a.file)
@@ -242,6 +249,7 @@ def main(argv=None):
     x = s.add_parser("x-login"); x.add_argument("--client-id"); x.set_defaults(f=cmd_login)
     x = s.add_parser("sync"); x.add_argument("--full", action="store_true"); x.add_argument("--limit", type=int)
     x.add_argument("--dry-run", action="store_true"); x.set_defaults(f=cmd_sync)
+    s.add_parser("media").set_defaults(f=cmd_media)
     x = s.add_parser("import-web"); x.add_argument("file"); x.set_defaults(f=cmd_import)
     x = s.add_parser("pending"); x.add_argument("--limit", type=int, default=10); x.add_argument("--show", action="store_true")
     x.add_argument("--offset", type=int, default=0); x.add_argument("--ids-only", action="store_true")

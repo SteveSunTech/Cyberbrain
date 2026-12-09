@@ -15,6 +15,10 @@ from . import x_api
 from .config import layer, load_config, load_state, read_json, save_state, write_json
 
 STOP_AFTER_KNOWN = 30
+# X's media CDN (pbs.twimg.com / video.twimg.com) returns 403 to Python's default User-Agent.
+# Dixin approved sending a browser User-Agent for media downloads (2026-12-09).
+BROWSER_UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+              "(KHTML, like Gecko) Chrome/131.0 Safari/537.36")
 
 TWEET_FIELDS = ("article,attachments,author_id,conversation_id,created_at,entities,id,in_reply_to_user_id,"
                 "lang,note_tweet,possibly_sensitive,public_metrics,referenced_tweets,text")
@@ -113,13 +117,28 @@ def download_media(bundle, root=None):
         if not dest.exists():
             out.mkdir(parents=True, exist_ok=True)
             try:
-                with urllib.request.urlopen(url, timeout=120) as r:
+                req = urllib.request.Request(url, headers={"User-Agent": BROWSER_UA})
+                with urllib.request.urlopen(req, timeout=120) as r:
                     dest.write_bytes(r.read())
             except Exception as e:  # media failure must not stop the sync
                 print(f"  媒体下载失败 {url}: {e}")
                 continue
         saved.append(dest.relative_to(layer("raw", root).parents[2]).as_posix())
     return saved
+
+
+def refetch_media(root=None):
+    """Download media for bundles whose files are missing (e.g. after a failed download)."""
+    n = 0
+    for p in (raw_dir(root) / "posts").glob("*.json"):
+        if "." in p.stem:
+            continue
+        b = read_json(p)
+        if b.get("media") and len(b.get("local_media") or []) < len(b["media"]):
+            b["local_media"] = download_media(b, root)
+            write_json(p, b)
+            n += 1
+    return n
 
 
 def sync(full=False, limit=None, root=None, dry_run=False):
