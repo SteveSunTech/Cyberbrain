@@ -122,4 +122,27 @@ assert "已评分 2 条" in idx
 for f in ["AGENTS.md", "CLAUDE.md", "AI-START.md", "SOURCE_OF_TRUTH.md", "04_System/写作风格.md", "03_Output/00_选题库", "00_Inbox", "02_Wiki/methods"]:
     assert (tmp / "vault" / f).exists(), f
 assert "2024" in site
+
+# Dixin's own edits survive rebuilds
+note = next(n for n in notes if 'id: "1250"' in n.read_text())
+assert "## 我的笔记" in note.read_text()
+note.write_text(note.read_text() + "\n我的想法：这个可以写成一篇。\n")
+brain.set_judgment("1250", dict(good, summary="换了一句话"))
+cli.main(["build"])
+t = note.read_text()
+assert "换了一句话" in t and "我的想法：这个可以写成一篇。" in t, t
+# hand edit in the generated part -> build leaves the note alone
+note.write_text(t.replace("换了一句话", "我改了摘要"))
+brain.set_judgment("1250", dict(good, summary="第三句"))
+cli.main(["build"])
+t = note.read_text()
+assert "我改了摘要" in t and "第三句" not in t and "我的想法" in t
+# legacy note (no hash yet) that differs is kept, fresh render goes aside
+other = next(n for n in notes if n != note)
+hp = tmp / "vault/.xbrain/note_hashes.json"
+h = json.loads(hp.read_text()); h.pop(other.read_text().split('id: "')[1].split('"')[0]); hp.write_text(json.dumps(h))
+other.write_text("旧版本\n")
+cli.main(["build"])
+assert list((tmp / "vault/.xbrain/fresh_renders").rglob(other.name))
+assert other.read_text() == "旧版本\n"
 print("ALL OK", tmp)

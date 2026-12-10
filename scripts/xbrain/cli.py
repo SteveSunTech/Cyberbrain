@@ -184,11 +184,16 @@ def cmd_build(a):
     root = vault_root()
     cfg = load_config(root)
     items = normalize.all_items(root, cfg.get("since"))
-    n = brain.write_source_notes(items, root)
+    r = brain.write_source_notes(items, root)
     out = site.build_site(items, root)
     _update_index(root, items)
-    brain.append_log("build", f"notes_changed={n} site={out.relative_to(root)}")
-    print(f"笔记更新 {n} 篇；网站: {out}")
+    brain.append_log("build", f"notes_changed={r['changed']} kept_hand_edited={len(r['skipped'])} "
+                              f"site={out.relative_to(root)}")
+    print(f"笔记更新 {r['changed']} 篇；网站: {out}")
+    if r["skipped"]:
+        print(f"{len(r['skipped'])} 篇来源笔记的生成区被你手改过，这次没有覆盖，你的版本原样保留。新生成的版本放在 {r['fresh_dir']}。想恢复自动更新：把你的改动挪到「## 我的笔记」下面，上面换成新版本）：")
+        for s in r["skipped"][:20]:
+            print("  " + s)
 
 
 def _update_index(root, items):

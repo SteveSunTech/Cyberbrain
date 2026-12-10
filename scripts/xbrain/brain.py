@@ -178,20 +178,67 @@ def render_source_note(it, j):
     return "\n".join(lines).rstrip() + "\n"
 
 
+MINE_HEAD = "## 我的笔记"
+MINE_HINT = "<!-- 这一节以下是你自己的地盘，xbrain build 永远原样保留。上面的部分每次 build 会重新生成。 -->"
+
+
+def _split_mine(text):
+    """Split a source note into (generated part, Dixin's own part)."""
+    if MINE_HEAD in text:
+        gen, mine = text.split(MINE_HEAD, 1)
+        mine = mine.replace(MINE_HINT, "", 1).strip("\n")
+        return gen.rstrip() + "\n", mine
+    return text.rstrip() + "\n", ""
+
+
+def _digest(text):
+    import hashlib
+    return hashlib.sha256(text.rstrip().encode("utf-8")).hexdigest()[:16]
+
+
 def write_source_notes(items, root=None):
+    """Regenerate source notes without ever losing Dixin's edits.
+
+    - Text under "## 我的笔记" is carried over on every build.
+    - If the generated part was edited by hand since the last build, the note is
+      left alone and reported (the hash of what we last wrote tells us).
+    - Notes from before hashes existed: if they differ from a fresh render, they
+      are treated as hand-edited too. Nothing a human wrote is overwritten.
+    """
+    root = root or vault_root()
     out = layer("sources", root)
-    n = 0
+    hashes_path = meta_dir(root) / "note_hashes.json"
+    hashes = read_json(hashes_path, {}) or {}
+    backup_dir = meta_dir(root) / "fresh_renders" / dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+    n, skipped = 0, []
     for it in items:
         j = get_judgment(it["id"], root)
         name = source_note_name(it, j, root)
         month = (it["created_at"] or "unknown")[:7]
         p = out / month / f"{name}.md"
         p.parent.mkdir(parents=True, exist_ok=True)
-        text = render_source_note(it, j)
+        gen = render_source_note(it, j)
+        mine = ""
+        if p.exists():
+            old = p.read_text(encoding="utf-8")
+            old_gen, mine = _split_mine(old)
+            known = hashes.get(it["id"])
+            edited = (_digest(old_gen) != known) if known else (_digest(old_gen) != _digest(gen))
+            if edited:
+                # Never overwrite: keep Dixin's version, put the fresh render next to it in .xbrain/fresh_renders.
+                dst = backup_dir / p.relative_to(root)
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                dst.write_text(gen, encoding="utf-8")
+                skipped.append(str(p.relative_to(root)))
+                continue
+        text = gen + "\n" + MINE_HEAD + "\n\n" + MINE_HINT + "\n" + (("\n" + mine + "\n") if mine else "")
+        hashes[it["id"]] = _digest(gen)
         if not p.exists() or p.read_text(encoding="utf-8") != text:
             p.write_text(text, encoding="utf-8")
             n += 1
-    return n
+    write_json(hashes_path, hashes)
+    return {"changed": n, "skipped": skipped,
+            "fresh_dir": str(backup_dir.relative_to(root)) if skipped else ""}
 
 
 # ---------- wiki helpers ----------
