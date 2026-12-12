@@ -70,6 +70,10 @@ h1 em{font-style:normal;color:var(--accent)}
 .mini{position:fixed;inset:0 0 auto 0;z-index:20;background:color-mix(in srgb,var(--bg) 86%,transparent);backdrop-filter:saturate(1.6) blur(14px);-webkit-backdrop-filter:saturate(1.6) blur(14px);border-bottom:1px solid var(--line);transform:translateY(-100%);transition:transform .28s var(--ease)}
 .mini.show{transform:none}
 .mini .wrap{display:flex;align-items:center;gap:12px;height:58px}
+.hello{display:flex;align-items:center;gap:16px}
+.butler{width:64px;height:64px;flex:none}
+.butler svg{width:100%;height:100%;display:block}
+@media (max-width:640px){.butler{width:48px;height:48px}}
 .mini .brand{font-weight:700;white-space:nowrap}
 .mini .brand em{font-style:normal;color:var(--accent)}
 .mini .search{min-width:0}
@@ -200,9 +204,12 @@ dialog.lightbox img{max-width:94vw;max-height:92vh;border-radius:8px;cursor:zoom
 </div>
 
 <header class="top wrap">
-  <div>
+  <div class="hello">
+    <div class="butler" title="X管家 · 你的 Cyberbrain 第二大脑管家"><!--__BUTLER__--></div>
+    <div>
     <h1>我的 X 收藏<em>学习站</em></h1>
     <div class="meta" id="meta"></div>
+    </div>
   </div>
   <div class="stats" id="stats"></div>
 </header>

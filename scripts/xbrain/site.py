@@ -75,6 +75,8 @@ def build_site(items, root=None):
     tpl = (PLUGIN_ROOT / "templates" / "site" / "index.html").read_text(encoding="utf-8")
     blob = json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
     out = site_dir / "index.html"
+    butler = (PLUGIN_ROOT / "assets" / "x-butler.svg").read_text(encoding="utf-8")
+    tpl = tpl.replace("<!--__BUTLER__-->", butler)
     out.write_text(tpl.replace("/*__DATA__*/", blob), encoding="utf-8")
     return out
 

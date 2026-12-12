@@ -33,6 +33,9 @@ def cmd_init(a):
     for f in SYSTEM_FILES:
         if not (root / LAYERS["system"] / f).exists():
             shutil.copy(TPL / "04_System" / f, root / LAYERS["system"] / f)
+    butler = root / LAYERS["system"] / "x-butler.svg"
+    if not butler.exists():
+        shutil.copy(TPL.parents[1] / "assets" / "x-butler.svg", butler)
     gi = root / ".gitignore"
     if not gi.exists():
         gi.write_text(".obsidian/workspace*.json\n.DS_Store\n*.tmp\n", encoding="utf-8")
