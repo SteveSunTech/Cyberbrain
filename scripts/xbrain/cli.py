@@ -151,6 +151,27 @@ def cmd_fill_articles(a):
     print(json.dumps(r, ensure_ascii=False))
 
 
+def cmd_import_capture(a):
+    """Import the JSON that scripts/browser/capture_bookmarks.js saved to Downloads."""
+    from .webimport import import_file
+    root = vault_root()
+    if a.file:
+        src = Path(a.file).expanduser()
+    else:
+        cands = sorted(Path("~/Downloads").expanduser().glob("cyberbrain-bookmarks-*.json"),
+                       key=lambda p: p.stat().st_mtime)
+        if not cands:
+            print("Downloads 里没有 cyberbrain-bookmarks-*.json")
+            sys.exit(1)
+        src = cands[-1]
+    dst = layer("inbox", root) / src.name
+    if src.resolve() != dst.resolve():
+        shutil.move(str(src), dst)
+    r = import_file(dst, root)
+    brain.append_log("import-capture", f"{dst.name} added={r['added']} enriched={r['enriched']}")
+    print(json.dumps({"file": str(dst.relative_to(root)), **r}, ensure_ascii=False))
+
+
 def cmd_media(a):
     from .sync import refetch_media
     n = refetch_media()
@@ -336,6 +357,7 @@ def main(argv=None):
     x.set_defaults(f=cmd_weekly_data)
     x = s.add_parser("weekly-render"); x.add_argument("spec"); x.set_defaults(f=cmd_weekly_render)
     x = s.add_parser("log"); x.add_argument("kind"); x.add_argument("msg"); x.set_defaults(f=cmd_log)
+    x = s.add_parser("import-capture"); x.add_argument("file", nargs="?"); x.set_defaults(f=cmd_import_capture)
     x = s.add_parser("config-set"); x.add_argument("key"); x.add_argument("value"); x.set_defaults(f=cmd_config)
     a = p.parse_args(argv)
     a.f(a)

@@ -153,18 +153,30 @@ def fill_articles(root=None, ids=None):
     return {"requested": len(ids), "filled": done}
 
 
-def refetch_media(root=None):
-    """Download media for bundles whose files are missing (e.g. after a failed download)."""
-    n = 0
+def refetch_media(root=None, workers=8):
+    """Download media for bundles whose files are missing (after a web import or a failed download).
+    Runs several downloads at once: a first run can be thousands of files."""
+    from concurrent.futures import ThreadPoolExecutor
+    todo = []
     for p in (raw_dir(root) / "posts").glob("*.json"):
         if "." in p.stem:
             continue
         b = read_json(p)
         if b.get("media") and len(b.get("local_media") or []) < len(b["media"]):
-            b["local_media"] = download_media(b, root)
-            write_json(p, b)
-            n += 1
-    return n
+            todo.append((p, b))
+
+    def one(pb):
+        p, b = pb
+        b["local_media"] = download_media(b, root)
+        write_json(p, b)
+
+    done = 0
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        for _ in ex.map(one, todo):
+            done += 1
+            if done % 100 == 0:
+                print(f"  媒体 {done}/{len(todo)}")
+    return len(todo)
 
 
 def sync(full=False, limit=None, root=None, dry_run=False):

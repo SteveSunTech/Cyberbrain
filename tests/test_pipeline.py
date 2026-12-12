@@ -145,6 +145,16 @@ other.write_text("旧版本\n")
 cli.main(["build"])
 assert list((tmp / "vault/.xbrain/fresh_renders").rglob(other.name))
 assert other.read_text() == "旧版本\n"
+# browser capture (scripts/browser/capture_bookmarks.js) output imports, incl. visibility wrappers
+cap = [{"__typename": "TweetWithVisibilityResults", "tweet": {"rest_id": "9901",
+        "core": {"user_results": {"result": {"core": {"screen_name": "cap", "name": "Cap"}}}},
+        "legacy": {"full_text": "captured", "created_at": "Wed Jan 07 10:00:00 +0000 2026"}}},
+       {"rest_id": "9902", "legacy": {"full_text": "captured 2", "created_at": "Wed Jan 07 11:00:00 +0000 2026"}}]
+(tmp / "cyberbrain-bookmarks-test.json").write_text(json.dumps(cap))
+cli.main(["import-capture", str(tmp / "cyberbrain-bookmarks-test.json")])
+assert normalize.normalize("9901")["text"] == "captured"
+assert (_root := __import__("pathlib").Path(os.environ["XBRAIN_VAULT"]) / "00_Inbox" / "cyberbrain-bookmarks-test.json").exists()
+
 # onboarding state machine
 from pathlib import Path as _P
 root = _P(os.environ["XBRAIN_VAULT"])
