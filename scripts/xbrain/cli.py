@@ -56,7 +56,7 @@ ONBOARDING_STEPS = [
     ("topics", "看「其他」是否需要新主题"),
     ("wiki", "把 S/A/B 级沉淀进 wiki"),
     ("site", "生成学习站，打开 Obsidian"),
-    ("schedule", "设置定时同步"),
+    ("autosync", "问用户要不要自动同步（每次打开 Claude 时）"),
     ("content", "设置周刊和每日内容"),
 ]
 
@@ -88,8 +88,8 @@ def next_onboarding_step(root, init):
         return "wiki"
     if not (root / LAYERS["outputs"] / "site" / "index.html").exists() or ob.get("site") != "done":
         return "site"
-    if not cfg["sync"].get("schedule"):
-        return "schedule"
+    if ob.get("autosync") not in ("on", "off"):
+        return "autosync"
     if ob.get("content") not in ("done", "skip"):
         return "content"
     return "done"
@@ -170,6 +170,32 @@ def cmd_import_capture(a):
     r = import_file(dst, root)
     brain.append_log("import-capture", f"{dst.name} added={r['added']} enriched={r['enriched']}")
     print(json.dumps({"file": str(dst.relative_to(root)), **r}, ensure_ascii=False))
+
+
+def cmd_autosync(a):
+    from . import autosync
+    s = autosync.load_settings()
+    if a.action in ("on", "off"):
+        s["enabled"] = a.action == "on"
+        if a.action == "on":
+            s["vault"] = str(vault_root())
+        if a.min_hours is not None:
+            s["min_hours"] = a.min_hours
+        autosync.save_settings(s)
+    s["last"] = read_json(meta_dir(Path(s["vault"])) / "autosync_last.json", {}) if s.get("vault") else {}
+    print(json.dumps(s, ensure_ascii=False, indent=2))
+
+
+def cmd_autosync_run(a):
+    from . import autosync
+    msg = autosync.run_hook(str(Path(__file__).resolve().parents[1] / "xbrain_cli.py"))
+    if msg:
+        print(msg)
+
+
+def cmd_autosync_worker(a):
+    from . import autosync
+    autosync.worker()
 
 
 def cmd_media(a):
@@ -357,6 +383,10 @@ def main(argv=None):
     x.set_defaults(f=cmd_weekly_data)
     x = s.add_parser("weekly-render"); x.add_argument("spec"); x.set_defaults(f=cmd_weekly_render)
     x = s.add_parser("log"); x.add_argument("kind"); x.add_argument("msg"); x.set_defaults(f=cmd_log)
+    x = s.add_parser("autosync"); x.add_argument("action", choices=["on", "off", "status"])
+    x.add_argument("--min-hours", type=float); x.set_defaults(f=cmd_autosync)
+    x = s.add_parser("autosync-run"); x.set_defaults(f=cmd_autosync_run)
+    x = s.add_parser("autosync-worker"); x.set_defaults(f=cmd_autosync_worker)
     x = s.add_parser("import-capture"); x.add_argument("file", nargs="?"); x.set_defaults(f=cmd_import_capture)
     x = s.add_parser("config-set"); x.add_argument("key"); x.add_argument("value"); x.set_defaults(f=cmd_config)
     a = p.parse_args(argv)

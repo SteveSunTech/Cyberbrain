@@ -155,6 +155,30 @@ cli.main(["import-capture", str(tmp / "cyberbrain-bookmarks-test.json")])
 assert normalize.normalize("9901")["text"] == "captured"
 assert (_root := __import__("pathlib").Path(os.environ["XBRAIN_VAULT"]) / "00_Inbox" / "cyberbrain-bookmarks-test.json").exists()
 
+# auto-sync on Claude start: off by default, on -> hook spawns worker once, throttled
+from xbrain import autosync as AS
+assert AS.run_hook("x") == ""
+cli.main(["autosync", "on"])
+spawned = []
+import subprocess as _sp
+_orig = _sp.Popen
+_sp.Popen = lambda *a, **k: spawned.append(a[0])
+AS.run_hook("/fake/cli.py")
+assert spawned and spawned[0][-1] == "autosync-worker"
+AS.run_hook("/fake/cli.py")
+assert len(spawned) == 1, "lock/throttle must prevent a second worker"
+_sp.Popen = _orig
+_meta = __import__("pathlib").Path(os.environ["XBRAIN_VAULT"]) / ".xbrain"
+(_meta / "autosync.lock").unlink()
+import json as _j
+(_meta / "autosync_last.json").write_text(_j.dumps({"started_at": "2026-01-01T00:00:00+00:00", "finished_at": "2026-01-01T00:05:00+00:00", "new": 3, "pending": 3}))
+_sp.Popen = lambda *a, **k: None
+msg = AS.run_hook("/fake/cli.py")
+assert "新增 3 条" in msg, msg
+assert AS.run_hook("/fake/cli.py") == ""          # reported once; lock held by new run
+_sp.Popen = _orig
+cli.main(["autosync", "off"])
+
 # onboarding state machine
 from pathlib import Path as _P
 root = _P(os.environ["XBRAIN_VAULT"])

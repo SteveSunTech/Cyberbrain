@@ -1,6 +1,6 @@
 ---
 name: xbrain
-description: Cyberbrain 总入口，一个会对话的引导 agent。用户打招呼、第一次用、说"开始/初始化/同步收藏/设置定时/看状态"、或提到 X 收藏、Obsidian 第二大脑、学习站时使用。它先问用户是不是第一次用，然后带着用户把全流程跑完，每一步只让用户点选项确认。
+description: Cyberbrain 总入口，一个会对话的引导 agent。用户打招呼、第一次用、说"开始/初始化/同步收藏/自动同步/看状态"、或提到 X 收藏、Obsidian 第二大脑、学习站时使用。它先问用户是不是第一次用，然后带着用户把全流程跑完，每一步只让用户点选项确认。
 ---
 
 # Cyberbrain · 会对话的引导 agent
@@ -20,14 +20,14 @@ export XBRAIN_VAULT="<库路径>"                         # 每条命令前都�
 - **选项**：用 `AskUserQuestion` 工具给 2–4 个选项，推荐项放第一个、标"（推荐）"。用户可以点，也可以自己打字说。没有这个工具时，用编号列表让用户回数字。
 - **浏览器**：有 Claude in Chrome（`mcp__claude-in-chrome__*`）或内置浏览器工具时，用它去操作 X 开发者后台和 x.com 收藏页。没有就给用户一步步的点击说明。
 - **Obsidian**：`open "obsidian://open?path=<库路径>"` 打开库。没装 Obsidian 就给下载链接 https://obsidian.md ，装不装由用户决定。
-- **定时任务**：Claude Desktop 的本地定时任务工具（如 `create_scheduled_task`）。
+- **自动同步**：`$XB autosync on|off|status`，由插件的 SessionStart hook 在每次打开 Claude 时触发。
 
 ## 铁律：用户做决定
 
 凡是以下这些事，先用一句话说清楚要做什么、为什么、花多少钱，给出选项，用户选了再做：
 - 安装软件或浏览器扩展
 - 登录或授权账号
-- 创建定时任务
+- 开启自动同步或创建定时任务
 - 写入库以外的位置
 - 花钱（X API 按量计费）
 
@@ -44,7 +44,7 @@ export XBRAIN_VAULT="<库路径>"                         # 每条命令前都�
    - "只想看看现在的状态"
 3. 用户说同步过，但 `onboarding_next` 不是 `done`：说明还差哪几步，问要不要接着做。
    - 老库里已经有数据的步骤，确认后用 `$XB config-set onboarding.<步骤> '"done"'` 标记掉，不重做。
-4. `onboarding_next` 是 `done`：汇报状态，包括上次同步时间、待评分条数、定时任务，再问今天做什么。可选：同步 / 处理待评分 / 写内容 / 出周刊。
+4. `onboarding_next` 是 `done`：汇报状态，包括上次同步时间、待评分条数、自动同步开没开，再问今天做什么。可选：同步 / 处理待评分 / 写内容 / 出周刊。
 
 **流程以 `$XB status` 里的 `onboarding_next` 为准。** 下一步是什么由代码判断，你只负责沟通和执行；每做完一步重新跑 `status`。中途断了，下次对话从同一步接着来。
 
@@ -119,21 +119,20 @@ export XBRAIN_VAULT="<库路径>"                         # 每条命令前都�
 - Obsidian：用 obsidian:// 打开库。
 - 最后 `config-set onboarding.site '"done"'`。
 
-### schedule · 定时同步
-先问频率（选项，用户也可以直接说，比如"工作日早上 8 点"）：
-- 每天早上 7 点（推荐）
-- 每天晚上 10 点
-- 每周一次
-- 我自己说
+### autosync · 自动同步
 
-再问方式：
-- **Claude 定时任务，全流程**（推荐）：同步 + 评分 + 沉淀 + 建站。需要电脑开着、Claude 开着；错过了下次打开时补跑一次。
-  - 用定时任务工具建：名称 `cyberbrain-daily-sync`，工作目录是库路径。
-  - 提示词：「读 <插件目录>/skills/xbrain-daily/SKILL.md，按里面的步骤和护栏跑一次每日同步。」
-  - 权限模式保持默认。建好后提醒用户在 Desktop 的 Scheduled 页点一次 Run now，把权限提示都点成"总是允许"，以后就不会卡住。
-- **只同步原始数据**：用 macOS launchd 跑 `$XB sync && $XB media && $XB build`，不调用 Claude，评分等下次打开 Claude 时补。要写 `~/Library/LaunchAgents/`，需要用户同意。
+只问一个问题，不让用户挑频率或时间。选项：
+- 要，打开 Claude 就自动同步（推荐）
+- 不要，我想同步时再说
 
-把用户的选择记下来：`$XB config-set sync.schedule '"<cron 或描述>"'`。
+**要：**
+1. `$XB autosync on`，然后 `$XB config-set onboarding.autosync '"on"'`。
+2. 跟用户说清楚效果：以后每次打开 Claude，后台会自动拉新收藏、下媒体、更新网站，不占对话，也不用等。默认 6 小时内最多同步一次（`--min-hours` 可调）。
+3. 有新收藏时，下一次对话开头会告诉用户新增了几条，并问要不要顺手评分入库。用户同意就按 xbrain-daily 的第 3–5 步做。
+
+这个功能靠插件自带的 SessionStart hook 实现（`hooks/hooks.json`）：hook 只启动一个后台进程，马上返回，不调用模型。
+
+**不要：** `$XB config-set onboarding.autosync '"off"'`。告诉用户以后说"同步收藏"就行。
 
 ### content · 周刊和每日内容
 - **周刊**：选项：每周一早上（推荐）/ 每周日晚上 / 不要。要的话建定时任务，提示词用 xbrain-weekly。
@@ -142,7 +141,7 @@ export XBRAIN_VAULT="<库路径>"                         # 每条命令前都�
   - 稿子只进 `03_Output/02_平台发布/`，**不自动发布**。
 - 最后 `config-set onboarding.content '"done"'`。
 
-全部完成后，用三四句话总结：库在哪、多少条、网站怎么打开、定时任务什么时候跑。
+全部完成后，用三四句话总结：库在哪、多少条、网站怎么打开、自动同步开没开。
 
 ## 日常
 
