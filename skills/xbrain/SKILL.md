@@ -68,5 +68,6 @@ export XBRAIN_VAULT="<库路径>"                         # 每条命令前都�
 
 - 评分分类 → xbrain-score
 - 建 wiki / 查询 / 体检 → xbrain-ingest
+- 每日定时同步（同步、评分、沉淀、建站）→ xbrain-daily
 - 周刊 → xbrain-weekly
 - 写平台内容 → xbrain-post
