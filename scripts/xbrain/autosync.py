@@ -82,7 +82,9 @@ def run_hook(cli_path: str) -> str:
             return msg
         lock.write_text(_now().isoformat())
         log = open(meta / "autosync.log", "a", encoding="utf-8")
-        env = dict(os.environ, XBRAIN_VAULT=str(root))
+        extra = [str(Path(d).expanduser()) for d in ("~/.local/bin", "/opt/homebrew/bin", "/usr/local/bin")]
+        env = dict(os.environ, XBRAIN_VAULT=str(root),
+                   PATH=os.pathsep.join([os.environ.get("PATH", "")] + extra))
         subprocess.Popen([sys.executable, cli_path, "autosync-worker"], stdout=log, stderr=log,
                          stdin=subprocess.DEVNULL, env=env, start_new_session=True, cwd=str(root))
         return msg
@@ -90,10 +92,22 @@ def run_hook(cli_path: str) -> str:
         return f"(Cyberbrain 自动同步没能启动：{e})"
 
 
+def find_claude():
+    """The hook may run with a minimal PATH (no ~/.local/bin), so also look where installers put claude."""
+    import shutil
+    hit = shutil.which("claude")
+    if hit:
+        return hit
+    for cand in ["~/.local/bin/claude", "~/.claude/local/claude", "/opt/homebrew/bin/claude", "/usr/local/bin/claude"]:
+        p = Path(cand).expanduser()
+        if p.is_file() and os.access(p, os.X_OK):
+            return str(p)
+    return None
+
+
 def process_pending(root: Path) -> dict:
     """Headless Claude run that scores new bookmarks and files them into the wiki."""
-    import shutil
-    claude = shutil.which("claude")
+    claude = find_claude()
     if not claude:
         return {"process_error": "找不到 claude 命令，评分留到下次对话"}
     vault = str(root.resolve())
