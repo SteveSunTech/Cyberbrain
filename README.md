@@ -20,7 +20,7 @@ X 收藏 ──sync──▶ 01_Sources/X收藏/_raw（原样存档，永不改�
 ## 安装（每一步都由你决定）
 
 1. 代码在 `~/projects/Cyberbrain`（本仓库），库在 `~/Documents/Cyberbrain`。
-2. Claude Code 里：`/plugin marketplace add ~/projects/Cyberbrain`，再 `/plugin install cyberbrain@cyberbrain-local`。只想试一下就用 `claude --plugin-dir ~/projects/Cyberbrain` 临时加载。
+2. Claude Code 里：`/plugin marketplace add SteveSunTech/Cyberbrain`（或本地 `~/projects/Cyberbrain`），再 `/plugin install cyberbrain@cyberbrain`。只想试一下就用 `claude --plugin-dir ~/projects/Cyberbrain` 临时加载。
 3. 可选：装 Obsidian 官方技能 `/plugin marketplace add obsidianmd/obsidian-skills`，`/plugin install obsidian@obsidian-skills`，让 Claude 写出更地道的 Obsidian 语法（callout、Bases 视图）。
 4. 对 Claude 说"开始"或 `/xbrain`，它会检查状态，第一次使用会带你走初始化。
 

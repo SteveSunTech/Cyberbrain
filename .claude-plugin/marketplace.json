@@ -1,5 +1,5 @@
 {
-  "name": "cyberbrain-local",
+  "name": "cyberbrain",
   "owner": {
     "name": "Dixin"
   },
@@ -7,7 +7,8 @@
     {
       "name": "cyberbrain",
       "source": "./",
-      "description": "X 收藏第二大脑：同步、评分、学习站、周刊、多平台内容"
+      "description": "X管家：同步 X 收藏、评分分类、建 wiki 和学习站、周刊和多平台内容"
     }
-  ]
+  ],
+  "description": "Cyberbrain：把 X 收藏变成 Obsidian 第二大脑的管家"
 }
