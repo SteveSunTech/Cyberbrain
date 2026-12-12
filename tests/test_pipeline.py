@@ -145,4 +145,12 @@ other.write_text("旧版本\n")
 cli.main(["build"])
 assert list((tmp / "vault/.xbrain/fresh_renders").rglob(other.name))
 assert other.read_text() == "旧版本\n"
+# onboarding state machine
+from pathlib import Path as _P
+root = _P(os.environ["XBRAIN_VAULT"])
+step = cli.next_onboarding_step(root, True)
+assert step == "x_app", step
+cli.main(["config-set", "x.client_id", "abc"])
+assert cli.next_onboarding_step(root, True) in ("x_login", "full_sync")
+assert cli.next_onboarding_step(root / "nope", False) == "init"
 print("ALL OK", tmp)

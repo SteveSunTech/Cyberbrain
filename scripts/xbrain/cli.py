@@ -45,10 +45,63 @@ def cmd_init(a):
     print(f"已初始化: {root}")
 
 
+ONBOARDING_STEPS = [
+    ("init", "建库"),
+    ("x_app", "建 X 开发者 App，拿 Client ID"),
+    ("x_login", "授权登录 X"),
+    ("full_sync", "全量拉取收藏（API + 浏览器导出补齐）"),
+    ("articles", "补长文正文"),
+    ("calibrate", "评 10 条，和用户校准评分尺度"),
+    ("scoring", "给全部收藏评分分类"),
+    ("topics", "看「其他」是否需要新主题"),
+    ("wiki", "把 S/A/B 级沉淀进 wiki"),
+    ("site", "生成学习站，打开 Obsidian"),
+    ("schedule", "设置定时同步"),
+    ("content", "设置周刊和每日内容"),
+]
+
+
+def next_onboarding_step(root, init):
+    """Deterministic state machine: the code decides where onboarding stands, the agent only talks."""
+    if not init:
+        return "init"
+    cfg = load_config(root)
+    ob = cfg.get("onboarding") or {}
+    state = load_state(root)
+    items = normalize.all_items(root, cfg.get("since"))
+    judged = [brain.get_judgment(it["id"], root) for it in items]
+    if not cfg["x"].get("client_id"):
+        return "x_app"
+    if not token_path().exists():
+        return "x_login"
+    if not state["known"] or ob.get("full_sync") != "done":
+        return "full_sync"
+    if any(it["article"] and not it["article"]["complete"] for it in items) and ob.get("articles") != "skip":
+        return "articles"
+    if ob.get("calibrate") != "done":
+        return "calibrate"
+    if not all(judged):
+        return "scoring"
+    if ob.get("topics") not in ("done", "skip"):
+        return "topics"
+    if not any((root / LAYERS["wiki"]).rglob("*.md")):
+        return "wiki"
+    if not (root / LAYERS["outputs"] / "site" / "index.html").exists() or ob.get("site") != "done":
+        return "site"
+    if not cfg["sync"].get("schedule"):
+        return "schedule"
+    if ob.get("content") not in ("done", "skip"):
+        return "content"
+    return "done"
+
+
 def cmd_status(a):
     root = vault_root()
     init = (meta_dir(root) / "config.json").exists()
     out = {"vault": str(root), "initialized": init}
+    step = next_onboarding_step(root, init)
+    out["onboarding_next"] = step
+    out["onboarding_steps"] = [{"step": k, "label": v} for k, v in ONBOARDING_STEPS]
     if init:
         cfg = load_config(root)
         state = load_state(root)

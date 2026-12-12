@@ -30,6 +30,8 @@ DEFAULT_CONFIG = {
     "owner_handle": "",
     "sync": {"schedule": None, "last_run": None},
     "content": {"daily": False, "platforms": ["xiaohongshu", "x", "linkedin"], "per_day": 1, "time": None},
+    # onboarding answers the agent has collected, e.g. {"video_quality_asked": true, "web_export": "done"}
+    "onboarding": {},
 }
 
 
