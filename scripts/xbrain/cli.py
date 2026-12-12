@@ -189,6 +189,16 @@ def cmd_autosync(a):
     print(json.dumps(s, ensure_ascii=False, indent=2))
 
 
+def cmd_backup(a):
+    from . import backup
+    root = vault_root()
+    if a.setup or a.remote:
+        backup.setup(root, a.remote)
+    r = backup.run(root, a.message or f"backup {dt.datetime.now():%Y-%m-%d %H:%M}")
+    brain.append_log("backup", json.dumps(r, ensure_ascii=False))
+    print(json.dumps(r, ensure_ascii=False))
+
+
 def cmd_autosync_run(a):
     from . import autosync
     msg = autosync.run_hook(str(Path(__file__).resolve().parents[1] / "xbrain_cli.py"))
@@ -388,6 +398,8 @@ def main(argv=None):
     x = s.add_parser("log"); x.add_argument("kind"); x.add_argument("msg"); x.set_defaults(f=cmd_log)
     x = s.add_parser("autosync"); x.add_argument("action", choices=["on", "off", "status"])
     x.add_argument("--min-hours", type=float); x.set_defaults(f=cmd_autosync)
+    x = s.add_parser("backup"); x.add_argument("--setup", action="store_true"); x.add_argument("--remote")
+    x.add_argument("-m", "--message"); x.set_defaults(f=cmd_backup)
     x = s.add_parser("autosync-run"); x.set_defaults(f=cmd_autosync_run)
     x = s.add_parser("autosync-worker"); x.set_defaults(f=cmd_autosync_worker)
     x = s.add_parser("import-capture"); x.add_argument("file", nargs="?"); x.set_defaults(f=cmd_import_capture)

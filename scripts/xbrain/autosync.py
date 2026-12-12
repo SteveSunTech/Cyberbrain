@@ -2,10 +2,14 @@
 
 A plugin SessionStart hook calls `xbrain autosync-run` at the start of every
 Claude session. It returns at once: if auto-sync is on and the last run is old
-enough, it starts a detached worker that pulls new bookmarks, downloads media
-and rebuilds the site (no LLM, so it is fast and cheap). Scoring and wiki work
-happen in the next agent session or the scheduled task; the hook tells Claude
-how many bookmarks are waiting so it can offer to score them.
+enough, it starts a detached worker that
+  1. pulls new bookmarks, downloads media, rebuilds notes and site (no LLM);
+  2. if there are unscored bookmarks, runs a headless `claude -p` that scores
+     them and files them into the wiki. That run is unattended, so it may only
+     use the xbrain CLI and edit files inside the vault (dontAsk mode: anything
+     else is denied, never prompted);
+  3. commits and pushes the vault to its git backup, if one is set up.
+The next session's hook reports what happened.
 """
 from __future__ import annotations
 
@@ -18,7 +22,10 @@ from pathlib import Path
 
 from .config import meta_dir, read_json, token_path, write_json
 
-LOCK_STALE_H = 2
+LOCK_STALE_H = 4
+PROCESS_TIMEOUT_S = 3 * 3600
+PLUGIN_ROOT = Path(__file__).resolve().parents[2]
+CLI = PLUGIN_ROOT / "scripts" / "xbrain_cli.py"
 
 
 def settings_path() -> Path:
@@ -29,6 +36,7 @@ def load_settings() -> dict:
     s = read_json(settings_path(), {}) or {}
     s.setdefault("enabled", False)
     s.setdefault("min_hours", 6)
+    s.setdefault("auto_process", True)   # score + file into wiki without asking (Dixin's call)
     return s
 
 
@@ -62,7 +70,9 @@ def run_hook(cli_path: str) -> str:
                 msg = f"Cyberbrain 自动同步出错：{last['error']}。告诉用户，并按 xbrain 技能处理（例如 X 授权过期就请用户说「重新登录 X」）。"
             elif last.get("new") or last.get("pending"):
                 msg = (f"Cyberbrain 自动同步（{last['finished_at'][:16]}）新增 {last.get('new', 0)} 条收藏，"
-                       f"待评分 {last.get('pending', 0)} 条。用户开口后，用一句话告诉他，并问要不要现在评分入库（xbrain-daily 的第 3–5 步）。")
+                       f"后台已评分入库 {last.get('processed', 0)} 条，还剩 {last.get('pending', 0)} 条待评分"
+                       + (f"，后台处理时出了问题：{last['process_error']}" if last.get("process_error") else "")
+                       + "。用户聊到收藏时，用一句话顺带告诉他，不用问他要不要处理。")
             last["reported"] = True
             write_json(meta / "autosync_last.json", last)
         lock = meta / "autosync.lock"
@@ -78,6 +88,36 @@ def run_hook(cli_path: str) -> str:
         return msg
     except Exception as e:  # a hook must never break the user's session
         return f"(Cyberbrain 自动同步没能启动：{e})"
+
+
+def process_pending(root: Path) -> dict:
+    """Headless Claude run that scores new bookmarks and files them into the wiki."""
+    import shutil
+    claude = shutil.which("claude")
+    if not claude:
+        return {"process_error": "找不到 claude 命令，评分留到下次对话"}
+    vault = str(root.resolve())
+    prompt = (
+        "你在后台无人值守运行，没有人可以回答问题，不要提问。\n"
+        f"按 {PLUGIN_ROOT}/skills/xbrain-daily/SKILL.md 的第 3–5 步处理待评分收藏：评分（规则见 xbrain-score 技能）、"
+        "B 级以上局部沉淀进 wiki（规则见 xbrain-ingest 技能和库根的 AGENTS.md）、最后 build。\n"
+        f"命令一律写成 `python3 {CLI} <子命令>`，环境变量 XBRAIN_VAULT 已经设置好，不要用 export、cd 或 $XB。"
+        "批量 JSON 写到 /tmp/xbrain-<随机>.json。\n"
+        "不碰任何「## 我的笔记」，不删 Dixin 写的句子，不安装任何东西，不联网发布。\n"
+        f"完成后执行 `python3 {CLI} log autoprocess \"<一句话：评了几条，S/A/B/C 各几条，改了哪些 wiki 页>\"`。"
+    )
+    allowed = [f"Bash(python3 {CLI} *)", "Read", "Grep", "Glob",
+               f"Read(//{vault.lstrip('/')}/**)", f"Read(//{str(PLUGIN_ROOT).lstrip('/')}/**)",
+               f"Edit(//{vault.lstrip('/')}/**)", f"Write(//{vault.lstrip('/')}/**)",
+               "Edit(//tmp/xbrain-*)", "Write(//tmp/xbrain-*)"]
+    cmd = [claude, "-p", prompt, "--permission-mode", "dontAsk", "--allowedTools", *allowed]
+    try:
+        r = subprocess.run(cmd, cwd=vault, env=dict(os.environ, XBRAIN_VAULT=vault),
+                           capture_output=True, text=True, timeout=PROCESS_TIMEOUT_S)
+        (meta_dir(root) / "autoprocess.log").write_text(r.stdout[-20000:] + "\n" + r.stderr[-5000:], encoding="utf-8")
+        return {} if r.returncode == 0 else {"process_error": f"claude 退出码 {r.returncode}"}
+    except subprocess.TimeoutExpired:
+        return {"process_error": "后台评分超过 3 小时，下次继续"}
 
 
 def worker():
@@ -97,7 +137,15 @@ def worker():
         items = normalize.all_items(root, cfg.get("since"))
         brain.write_source_notes(items, root)
         site.build_site(items, root)
-        rec["pending"] = sum(1 for it in items if not brain.get_judgment(it["id"], root))
+        pending = sum(1 for it in items if not brain.get_judgment(it["id"], root))
+        rec["pending"] = pending
+        if pending and load_settings().get("auto_process", True):
+            rec.update(process_pending(root))
+            items = normalize.all_items(root, cfg.get("since"))
+            after = sum(1 for it in items if not brain.get_judgment(it["id"], root))
+            rec["processed"], rec["pending"] = pending - after, after
+        from .backup import backup_if_enabled
+        rec["backup"] = backup_if_enabled(root, f"autosync new={rec.get('new', 0)}")
     except SystemExit as e:
         rec["error"] = f"exit {e.code}"
     except Exception as e:

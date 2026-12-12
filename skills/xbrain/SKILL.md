@@ -155,10 +155,22 @@ export XBRAIN_VAULT="<库路径>"                         # 每条命令前都�
 
 **要：**
 1. `$XB autosync on`，然后 `$XB config-set onboarding.autosync '"on"'`。
-2. 跟用户说清楚效果：以后每次打开 Claude，后台会自动拉新收藏、下媒体、更新网站，不占对话，也不用等。默认 6 小时内最多同步一次（`--min-hours` 可调）。
-3. 有新收藏时，下一次对话开头会告诉用户新增了几条，并问要不要顺手评分入库。用户同意就按 xbrain-daily 的第 3–5 步做。
+2. 跟用户说清楚效果：以后每次打开 Claude，后台会自动完成整套流程，不占对话，也不用等。
+   - 拉新收藏、下载媒体
+   - 评分、沉淀进 wiki、更新网站
+   - 推送 git 备份（如果开了）
+   默认 6 小时内最多跑一次（`--min-hours` 可调）。
+3. 下一次对话开头，用一句话顺带说一下处理了几条，不问用户要不要处理。
 
-这个功能靠插件自带的 SessionStart hook 实现（`hooks/hooks.json`）：hook 只启动一个后台进程，马上返回，不调用模型。
+**备份（接着问一句）：** 要不要把库备份到 GitHub 私有仓库？只备份文字和原始 JSON，图片和视频不上传。
+- 要：
+  1. 先查 `gh auth status`。
+  2. 已登录：`gh repo create <用户名>/Cyberbrain-vault --private`，然后 `$XB backup --setup --remote https://github.com/<用户名>/Cyberbrain-vault.git`。
+  3. 没登录：请用户跑 `gh auth login`，或者自己在网页上建好仓库，把地址给你。
+  之后每次自动同步都会顺带提交、推送。
+- 不要：跳过。
+
+这个功能靠插件自带的 SessionStart hook 实现（`hooks/hooks.json`）。hook 只启动一个后台进程，马上返回。评分和沉淀由后台进程另起一个无人值守的 `claude -p` 来做，它只能调 xbrain 命令、只能改库里的文件，其他操作一律拒绝，不会弹窗。
 
 **不要：** `$XB config-set onboarding.autosync '"off"'`。告诉用户以后说"同步收藏"就行。
 
