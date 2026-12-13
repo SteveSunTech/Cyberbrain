@@ -103,6 +103,7 @@ export XBRAIN_VAULT="<库路径>"                         # 每条命令前都�
 
 一句话："先检查一下环境，建好你的库，不用你动手。"
 1. `$XB doctor`。有 `ok: false` 的项，按 `fix` 说明处理，能自己处理的自己处理。
+   `claude_cli_login` 没登录时，不挡后面的步骤，记下来在第 6 步开自动同步时再请用户在终端跑 `claude auth login`（后台整理要用它，它和桌面 app 分开登录）。
 2. 建库：`$XB init --vault <doctor.vault>`。告诉用户库的位置，"想换地方随时跟我说"。不问。
 3. 检查浏览器：用 Claude in Chrome 新开一个标签页，打开 https://x.com/i/bookmarks 。
    - **没有浏览器工具或扩展没连上**：给用户三步说明，然后提供"弄好了，重试"：
@@ -189,6 +190,7 @@ AskUserQuestion 给两个选项：
    - 正常是几毛钱，直接补：`$XB fill-articles`。
    - 超过 $2 时先问用户。
 4. **开启**：`$XB autosync on`，然后 `$XB config-set onboarding.autosync '"on"'`。
+   再跑一次 `$XB doctor`。`claude_cli_login` 还是未登录的话，请用户打开终端，运行 `claude auth login` 登录一次，登好说一声。否则后台只能拉收藏，没法自动整理。
 5. **备份**（顺带一句，不单独成步）：`gh auth status` 已登录的话，说一句"要不要顺便把库备份到你的 GitHub 私有仓库？只传文字，不传图片视频"。
    - 要：`gh repo create <用户名>/Cyberbrain-vault --private`，再 `$XB backup --setup --remote <地址>`。
 
@@ -214,4 +216,4 @@ AskUserQuestion 给两个选项：
 - 评分分类 → xbrain-score
 - 建 wiki / 查询 / 体检 → xbrain-ingest
 - 周刊 → xbrain-weekly
-- 写平台内容 → xbrain-post
+- 写内容 → xbrain-post（带用户选平台、选题，出可照做的发布包）

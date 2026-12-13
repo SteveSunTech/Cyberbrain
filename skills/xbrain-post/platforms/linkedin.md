@@ -1,8 +1,40 @@
 # LinkedIn
 
-- 默认英文，除非用户指定中文。
-- 前两行（约 200 字符，"see more" 之前）决定点开率：一句具体经历或数字 + 一个张力。例："I archived 800 X bookmarks into a second brain last weekend. 70% of them were noise."
-- 正文 150–300 词，短段落，一段 1–2 句，段间空行。
-- 结构：hook → context（我在做什么）→ 3 个 learnings（编号）→ 一句 takeaway。
-- 不要 "I'm thrilled to announce"、"game-changer"、"In today's fast-paced world"。
-- 结尾 3–5 个 hashtag。链接放评论区并在正文说明。
+**平台特点：** 读者是同行、招聘方和潜在合作方，看的是"这个人懂行、做过事"。职业经验和具体结果最受欢迎，鸡汤和自夸最招人反感。评论比点赞更能带来分发。
+
+## 硬性规格
+- **语言：** 默认英文，用户指定才用中文。
+- **正文：** ≤ 3000 字符，建议 150–300 词。
+- **前两行：** 手机上约 140 字符之后会折叠成 "…see more"。这两行决定会不会被点开。
+- **图片：** 1 张竖图 4:5（1080×1350）或方图 1:1。
+- **多页内容：** 做成 PDF 文档帖（carousel），每页一个要点，大字。
+- **Hashtag：** 3–5 个，放在末尾。
+
+## 写法
+- **Hook（前两行）：** 一个具体经历或数字，加一个张力。
+  - 例："I archived 2,700 X bookmarks into a second brain last weekend. 76% of them were noise."
+- **结构：** hook → context（我在做什么、为什么）→ 3 个编号 learnings → 一句 takeaway。
+- **段落：** 一段 1–2 句，段间空行。
+- **不写：**
+  - "I'm thrilled to announce"
+  - "game-changer"
+  - "In today's fast-paced world"
+  - "Agree?"
+- **引用：** 写 "Credit: @name on X"。外部链接放第一条评论，正文写 "(link in comments)"。
+
+## 发布步骤（写进发布包）
+1. linkedin.com → Start a post。
+2. 粘贴正文。
+3. 点图片图标，上传 `01.jpg`。如果是文档帖，点 "Add a document"，上传 PDF，并填文档标题。
+4. 点 Post。
+5. 发布时间建议：周二到周四，读者所在地的早上 8–10 点。目标读者在湾区，就按太平洋时间。
+
+## 发完马上做
+- 1 分钟内在第一条评论里贴原文或参考链接。
+- 头 1 小时回复所有评论，每条回复都要有信息量，不只说 "Thanks!"。
+
+## 发布前检查
+- [ ] 前 140 字符单独读也成立，让人想点 see more
+- [ ] 正文里没有链接
+- [ ] 有至少一个具体数字或具体工具名
+- [ ] 结尾不是问句钩子

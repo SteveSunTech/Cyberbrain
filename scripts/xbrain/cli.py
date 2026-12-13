@@ -144,12 +144,16 @@ def cmd_doctor(a):
     claude = autosync.find_claude()
     checks.append({"name": "claude_cli", "ok": bool(claude), "detail": claude,
                    "fix": None if claude else "后台自动整理需要 claude 命令行；没有也能用，只是新收藏要在对话里整理"})
+    if claude:
+        li = autosync.claude_logged_in(claude)
+        checks.append({"name": "claude_cli_login", "ok": li is not False, "detail": {True: "已登录", False: "未登录", None: "未知"}[li],
+                       "fix": None if li is not False else autosync.NOT_LOGGED_IN})
     trial = int(os.environ.get("XBRAIN_TRIAL_LIMIT") or 0) or None
     out = {"vault": str(root), "vault_exists": root.exists(),
            "vault_initialized": (meta_dir(root) / "config.json").exists(),
            "trial_limit": trial, "free_gb": round(free_gb, 1),
            "media_estimate_gb_per_1000": 5.5, "checks": checks,
-           "ok": all(c["ok"] for c in checks if c["name"] != "claude_cli")}
+           "ok": all(c["ok"] for c in checks if not c["name"].startswith("claude_cli"))}
     print(json.dumps(out, ensure_ascii=False, indent=2))
 
 

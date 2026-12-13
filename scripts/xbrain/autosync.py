@@ -91,7 +91,8 @@ def run_hook(cli_path: str) -> str:
                 msg = (f"Cyberbrain 自动同步（{last['finished_at'][:16]}）新增 {last.get('new', 0)} 条收藏，"
                        f"后台已评分入库 {last.get('processed', 0)} 条，还剩 {last.get('pending', 0)} 条待评分"
                        + (f"，后台处理时出了问题：{last['process_error']}" if last.get("process_error") else "")
-                       + "。用户聊到收藏时，用一句话顺带告诉他，不用问他要不要处理。")
+                       + "。用户聊到收藏时，用一句话顺带告诉他，不用问他要不要处理；"
+                       + "如果有问题，告诉他怎么修，并提出可以现在就在对话里把待评分的评掉。")
             last["reported"] = True
             write_json(meta / "autosync_last.json", last)
         lock = meta / "autosync.lock"
@@ -124,11 +125,24 @@ def find_claude():
     return None
 
 
+def claude_logged_in(claude: str) -> bool | None:
+    """`claude auth status` exits 0 when signed in. The terminal CLI signs in separately from the desktop app."""
+    try:
+        return subprocess.run([claude, "auth", "status"], capture_output=True, timeout=20).returncode == 0
+    except Exception:
+        return None
+
+
+NOT_LOGGED_IN = "终端里的 claude 命令没有登录（它和桌面 app 分开登录），请在终端运行 `claude auth login` 登录一次"
+
+
 def process_pending(root: Path) -> dict:
     """Headless Claude run that scores new bookmarks and files them into the wiki."""
     claude = find_claude()
     if not claude:
         return {"process_error": "找不到 claude 命令，评分留到下次对话"}
+    if claude_logged_in(claude) is False:
+        return {"process_error": NOT_LOGGED_IN}
     vault = str(root.resolve())
     prompt = (
         "你在后台无人值守运行，没有人可以回答问题，不要提问。\n"
@@ -148,7 +162,11 @@ def process_pending(root: Path) -> dict:
         r = subprocess.run(cmd, cwd=vault, env=dict(os.environ, XBRAIN_VAULT=vault),
                            capture_output=True, text=True, timeout=PROCESS_TIMEOUT_S)
         (meta_dir(root) / "autoprocess.log").write_text(r.stdout[-20000:] + "\n" + r.stderr[-5000:], encoding="utf-8")
-        return {} if r.returncode == 0 else {"process_error": f"claude 退出码 {r.returncode}"}
+        if r.returncode == 0:
+            return {}
+        if "Not logged in" in (r.stdout + r.stderr):
+            return {"process_error": NOT_LOGGED_IN}
+        return {"process_error": f"claude 退出码 {r.returncode}，详情见 .xbrain/autoprocess.log"}
     except subprocess.TimeoutExpired:
         return {"process_error": "后台评分超过 3 小时，下次继续"}
 
