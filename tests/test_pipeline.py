@@ -117,6 +117,14 @@ assert len(notes) == 255, len(notes)
 assert any("测试标题" in n.name for n in notes)
 # namecheck sees source notes => vault-wide unique names
 assert brain.name_taken(next(n for n in notes if "测试标题" in n.name).stem)
+# every taxonomy topic has a hub page so [[主题]] links resolve, even C-only topics
+_tp = tmp / "vault/02_Wiki/topics"
+assert (_tp / "健康与身体.md").exists() and (_tp / "AI Agent 与工程.md").exists()
+_hub = (_tp / "AI Agent 与工程.md").read_text()
+assert "S 1 · A 1" in _hub and "[[" in _hub, _hub
+(_tp / "AI Agent 与工程.md").write_text(_hub.replace("## 我的笔记", "## 我的笔记\n我写的话") + "")
+cli.main(["build"])
+assert "我写的话" in (_tp / "AI Agent 与工程.md").read_text()
 idx = (tmp / "vault/04_System/index.md").read_text()
 assert "已评分 2 条" in idx
 for f in ["AGENTS.md", "CLAUDE.md", "AI-START.md", "SOURCE_OF_TRUTH.md", "04_System/写作风格.md", "03_Output/00_选题库", "00_Inbox", "02_Wiki/methods"]:

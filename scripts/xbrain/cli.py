@@ -356,6 +356,9 @@ def cmd_build(a):
     cfg = load_config(root)
     items = normalize.all_items(root, cfg.get("since"))
     r = brain.write_source_notes(items, root)
+    tp = brain.write_topic_pages(items, root)
+    if tp["created"]:
+        print("新建主题页：" + "、".join(tp["created"]))
     out = site.build_site(items, root)
     _update_index(root, items)
     brain.append_log("build", f"notes_changed={r['changed']} kept_hand_edited={len(r['skipped'])} "

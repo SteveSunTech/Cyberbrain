@@ -324,6 +324,7 @@ def worker(do_sync=True, do_weekly=False):
             refetch_media(root)
             items = normalize.all_items(root, cfg.get("since"))
             brain.write_source_notes(items, root)
+            brain.write_topic_pages(items, root)
             site.build_site(items, root)
             pending = sum(1 for it in items if not brain.get_judgment(it["id"], root))
             rec["pending"] = pending

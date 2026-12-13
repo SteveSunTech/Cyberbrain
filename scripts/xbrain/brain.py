@@ -241,6 +241,75 @@ def write_source_notes(items, root=None):
             "fresh_dir": str(backup_dir.relative_to(root)) if skipped else ""}
 
 
+# ---------- topic hub pages ----------
+
+TOPIC_START, TOPIC_END = "<!-- xbrain:topic:start -->", "<!-- xbrain:topic:end -->"
+C_LIST_MAX = 30
+
+
+def render_topic_block(topic, entries):
+    """entries: [(note_name, judgment, created)] for one topic. Deterministic, rebuilt on every build."""
+    by = {g: sorted([e for e in entries if e[1]["grade"] == g], key=lambda e: -e[1]["total"]) for g in "SABC"}
+    lines = [TOPIC_START, f"## 收藏一览（自动生成）", "",
+             f"共 {len(entries)} 条：S {len(by['S'])} · A {len(by['A'])} · B {len(by['B'])} · C {len(by['C'])}。"
+             "这一节每次 build 自动更新，别在这里写字；你的想法写在下面的「## 我的笔记」。", ""]
+    if not (by["S"] or by["A"] or by["B"]):
+        lines += ["> [!note] 这个主题目前只有 C 级收藏，还没有值得沉淀成知识的内容。以后有 B 级以上的收藏进来，会自动补进 wiki。", ""]
+    for g in "SAB":
+        if by[g]:
+            lines += [f"### {GRADE_LABEL[g]}（{len(by[g])}）"]
+            lines += [f"- [[{n}]] · {j['total']} 分 · {j['summary']}" for n, j, _ in by[g]]
+            lines.append("")
+    if by["C"]:
+        cs = sorted(by["C"], key=lambda e: e[2] or "", reverse=True)
+        lines += [f"### {GRADE_LABEL['C']}（{len(cs)}）"]
+        lines += [f"- [[{n}]] · {j['total']} 分" for n, j, _ in cs[:C_LIST_MAX]]
+        if len(cs) > C_LIST_MAX:
+            lines.append(f"- ……另有 {len(cs) - C_LIST_MAX} 条，在学习站按主题筛选查看")
+        lines.append("")
+    lines.append(TOPIC_END)
+    return "\n".join(lines)
+
+
+def write_topic_pages(items, root=None):
+    """Every topic gets a page in 02_Wiki/topics, so [[主题]] links in source notes always resolve.
+    Only the marked block is ours; text the agent or Dixin wrote around it is kept."""
+    root = root or vault_root()
+    tdir = layer("wiki", root) / "topics"
+    tdir.mkdir(parents=True, exist_ok=True)
+    tax = taxonomy(root)
+    groups = {t["name"]: [] for t in tax["topics"]}
+    for it in items:
+        j = get_judgment(it["id"], root)
+        if j:
+            groups.setdefault(j["topic"], []).append((source_note_name(it, j, root), j, it["created_at"]))
+    area = {t["name"]: t.get("area", "") for t in tax["topics"]}
+    created, changed = [], 0
+    for topic, entries in groups.items():
+        p = tdir / f"{topic}.md"
+        block = render_topic_block(topic, entries)
+        if p.exists():
+            text = p.read_text(encoding="utf-8")
+            if TOPIC_START in text and TOPIC_END in text:
+                pre, rest = text.split(TOPIC_START, 1)
+                new = pre + block + rest.split(TOPIC_END, 1)[1]
+            elif "## 我的笔记" in text:
+                pre, mine = text.split("## 我的笔记", 1)
+                new = pre.rstrip() + "\n\n" + block + "\n\n## 我的笔记" + mine
+            else:
+                new = text.rstrip() + "\n\n" + block + "\n"
+        else:
+            new = (f"---\ntype: topic\narea: {json.dumps(area.get(topic, ''), ensure_ascii=False)}\n"
+                   f"updated: {dt.date.today().isoformat()}\n---\n# {topic}\n\n"
+                   f"这个主题页由 xbrain 自动建立。有 B 级以上收藏沉淀进来后，Agent 会在这里补上概述和核心 wiki 页。\n\n"
+                   f"{block}\n\n## 我的笔记\n\n")
+            created.append(topic)
+        if not p.exists() or p.read_text(encoding="utf-8") != new:
+            p.write_text(new, encoding="utf-8")
+            changed += 1
+    return {"created": created, "changed": changed}
+
+
 # ---------- wiki helpers ----------
 
 def find_similar(query, root=None, top=10):
