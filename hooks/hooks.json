@@ -1,5 +1,5 @@
 {
-  "description": "Cyberbrain: when a Claude session starts, sync new X bookmarks in the background if auto-sync is on (xbrain autosync on).",
+  "description": "Cyberbrain: on Claude start, run the background sync / Friday digest if due, and wake Claude with a full report when it finishes.",
   "hooks": {
     "SessionStart": [
       {
@@ -9,6 +9,12 @@
             "type": "command",
             "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/xbrain_cli.py\" autosync-run",
             "timeout": 15
+          },
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/xbrain_cli.py\" autosync-watch",
+            "asyncRewake": true,
+            "timeout": 14400
           }
         ]
       }

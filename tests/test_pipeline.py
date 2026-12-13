@@ -166,20 +166,39 @@ import subprocess as _sp
 _orig = _sp.Popen
 _sp.Popen = lambda *a, **k: spawned.append(a[0])
 AS.run_hook("/fake/cli.py")
-assert spawned and spawned[0][-1] == "autosync-worker"
+assert spawned and "autosync-worker" in spawned[0] and "--sync" in spawned[0], spawned
 AS.run_hook("/fake/cli.py")
 assert len(spawned) == 1, "lock/throttle must prevent a second worker"
 _sp.Popen = _orig
 _meta = __import__("pathlib").Path(os.environ["XBRAIN_VAULT"]) / ".xbrain"
 (_meta / "autosync.lock").unlink()
 import json as _j
-(_meta / "autosync_last.json").write_text(_j.dumps({"started_at": "2026-01-01T00:00:00+00:00", "finished_at": "2026-01-01T00:05:00+00:00", "new": 3, "pending": 3}))
+(_meta / "autosync_last.json").write_text(_j.dumps({"started_at": "2026-01-01T00:00:00+00:00", "finished_at": "2026-01-01T00:05:00+00:00", "new": 3, "pending": 3, "did_sync": True, "report": "【后台任务报告】 - 自动同步：新增 3 条收藏"}))
 _sp.Popen = lambda *a, **k: None
 msg = AS.run_hook("/fake/cli.py")
-assert "新增 3 条" in msg, msg
+assert "新增 3 条" in msg and "取消自动同步" in msg, msg
 assert AS.run_hook("/fake/cli.py") == ""          # reported once; lock held by new run
 _sp.Popen = _orig
 cli.main(["autosync", "off"])
+
+# report built from a real run record: new items with grades, wiki pages touched
+import datetime as _dt
+_rec = {"started_at": "2000-01-01T00:00:00+00:00", "finished_at": "2000-01-01T00:10:00+00:00",
+        "did_sync": True, "new": 2, "pending": 0, "backup": {"committed": True, "pushed": True},
+        "did_weekly": True, "weekly_issue": "2026-W50", "weekly_range": "2026-12-05 至 2026-12-11", "weekly_path": "/x/2026-W50.html"}
+_rep = AS.build_report(__import__("pathlib").Path(os.environ["XBRAIN_VAULT"]), _rec)
+assert "新增 2 条" in _rep and "已推送到 GitHub" in _rep and "2026-W50" in _rep and "值得看" in _rep, _rep
+
+# weekly window: Saturday..Friday, due from Friday 18:00
+from zoneinfo import ZoneInfo as _Z
+_tz = _Z("America/Los_Angeles")
+_w = AS.weekly_window(_dt.datetime(2026, 12, 11, 19, 0, tzinfo=_tz))      # Fri evening -> this week
+assert (str(_w[0]), str(_w[1])) == ("2026-12-05", "2026-12-11"), _w
+_w = AS.weekly_window(_dt.datetime(2026, 12, 11, 9, 0, tzinfo=_tz))       # Fri morning -> last week
+assert str(_w[1]) == "2026-12-04", _w
+_w = AS.weekly_window(_dt.datetime(2026, 12, 14, 9, 0, tzinfo=_tz))       # Monday -> last Friday's issue
+assert str(_w[1]) == "2026-12-11", _w
+cli.main(["weekly-data", "--from", "2026-12-05", "--to", "2026-12-11"])
 
 # backup: text to a private git remote, media and big exports stay out
 import subprocess as _sp2

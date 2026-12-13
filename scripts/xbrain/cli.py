@@ -55,7 +55,7 @@ STAGES = [
     (3, "整理", "给每条收藏打分、分主题"),
     (4, "建知识库", "把好内容沉淀成互相链接的 wiki"),
     (5, "看成果", "打开学习站和 Obsidian"),
-    (6, "自动同步", "以后新收藏自动进库"),
+    (6, "自动任务", "新收藏自动进库，每周五自动出周刊"),
     (7, "写内容", "从收藏里找选题，写成可以直接发的内容"),
 ]
 STEP_STAGE = {"init": 1, "full_sync": 2, "scoring": 3, "topics": 3, "wiki": 4, "site": 5, "autosync": 6, "content": 7, "done": 7}
@@ -249,7 +249,24 @@ def cmd_autosync_run(a):
 
 def cmd_autosync_worker(a):
     from . import autosync
-    autosync.worker()
+    autosync.worker(do_sync=a.sync, do_weekly=a.weekly)
+
+
+def cmd_autosync_watch(a):
+    from . import autosync
+    sys.exit(autosync.watch())
+
+
+def cmd_weekly(a):
+    from . import autosync
+    s = autosync.load_settings()
+    if a.action in ("on", "off"):
+        s["weekly"] = a.action == "on"
+        s.setdefault("vault", str(vault_root()))
+        autosync.save_settings(s)
+    sat, fri, issue = autosync.weekly_window(autosync._local_now(vault_root()))
+    print(json.dumps({"weekly": s.get("weekly", False), "next_issue": issue,
+                      "range": f"{sat} 至 {fri}"}, ensure_ascii=False))
 
 
 def cmd_media(a):
@@ -377,8 +394,16 @@ def _update_index(root, items):
 def cmd_weekly_data(a):
     root = vault_root()
     state = load_state(root)
-    since = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=a.days)).isoformat()
-    ids = [i for i, k in state["known"].items() if k.get("first_seen", "") >= since]
+    if a.date_from:
+        # local dates, inclusive: bookmarks that entered the vault in [from, to]
+        from zoneinfo import ZoneInfo
+        tz = ZoneInfo(load_config(root).get("timezone") or "UTC")
+        lo = dt.datetime.fromisoformat(a.date_from).replace(tzinfo=tz).astimezone(dt.timezone.utc).isoformat()
+        hi = (dt.datetime.fromisoformat(a.date_to or a.date_from).replace(tzinfo=tz) + dt.timedelta(days=1)).astimezone(dt.timezone.utc).isoformat()
+    else:
+        lo = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=a.days)).isoformat()
+        hi = "9999"
+    ids = [i for i, k in state["known"].items() if lo <= k.get("first_seen", "") < hi]
     rows = []
     for pid in ids:
         j = brain.get_judgment(pid, root)
@@ -434,6 +459,7 @@ def main(argv=None):
     x = s.add_parser("namecheck"); x.add_argument("name"); x.set_defaults(f=cmd_namecheck)
     s.add_parser("build").set_defaults(f=cmd_build)
     x = s.add_parser("weekly-data"); x.add_argument("--days", type=int, default=7); x.add_argument("--top", type=int, default=8)
+    x.add_argument("--from", dest="date_from"); x.add_argument("--to", dest="date_to")
     x.set_defaults(f=cmd_weekly_data)
     x = s.add_parser("weekly-render"); x.add_argument("spec"); x.set_defaults(f=cmd_weekly_render)
     x = s.add_parser("log"); x.add_argument("kind"); x.add_argument("msg"); x.set_defaults(f=cmd_log)
@@ -444,7 +470,10 @@ def main(argv=None):
     x = s.add_parser("backup"); x.add_argument("--setup", action="store_true"); x.add_argument("--remote")
     x.add_argument("-m", "--message"); x.set_defaults(f=cmd_backup)
     x = s.add_parser("autosync-run"); x.set_defaults(f=cmd_autosync_run)
-    x = s.add_parser("autosync-worker"); x.set_defaults(f=cmd_autosync_worker)
+    x = s.add_parser("autosync-worker"); x.add_argument("--sync", action="store_true"); x.add_argument("--weekly", action="store_true")
+    x.set_defaults(f=cmd_autosync_worker)
+    x = s.add_parser("autosync-watch"); x.set_defaults(f=cmd_autosync_watch)
+    x = s.add_parser("weekly"); x.add_argument("action", choices=["on", "off", "status"]); x.set_defaults(f=cmd_weekly)
     x = s.add_parser("import-capture"); x.add_argument("file", nargs="?"); x.add_argument("--limit", type=int); x.set_defaults(f=cmd_import_capture)
     x = s.add_parser("config-set"); x.add_argument("key"); x.add_argument("value"); x.set_defaults(f=cmd_config)
     a = p.parse_args(argv)
