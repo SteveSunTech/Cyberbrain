@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
-<title>我的 X 收藏学习站</title>
+<title>赛博大脑-X收藏区</title>
 <style>
 :root{
   --bg:#f7f6f3;--surface:#fff;--surface-2:#f1efea;--ink:#1c1c1e;--ink-2:#3a3a3c;--muted:#7c7c80;--line:#e7e4de;
@@ -196,7 +196,7 @@ dialog.lightbox img{max-width:94vw;max-height:92vh;border-radius:8px;cursor:zoom
 <body>
 <div class="mini" id="mini" aria-hidden="true">
   <div class="wrap">
-    <div class="brand">X 收藏<em>学习站</em></div>
+    <div class="brand">赛博大脑-<em>X收藏区</em></div>
     <label class="search"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="q2" type="search" placeholder="搜索…" aria-label="搜索" tabindex="-1"></label>
     <span class="count" id="count2"></span>
     <button class="pillbtn" id="totop" tabindex="-1">筛选 ↑</button>
@@ -207,7 +207,7 @@ dialog.lightbox img{max-width:94vw;max-height:92vh;border-radius:8px;cursor:zoom
   <div class="hello">
     <div class="butler" title="X管家 · 你的 Cyberbrain 第二大脑管家"><!--__BUTLER__--></div>
     <div>
-    <h1>我的 X 收藏<em>学习站</em></h1>
+    <h1>赛博大脑-<em>X收藏区</em></h1>
     <div class="meta" id="meta"></div>
     </div>
   </div>
@@ -318,7 +318,7 @@ function card(it, i){
   return `<article class="card${read.has(it.id)?' read':''}" tabindex="0" data-id="${it.id}" style="animation-delay:${Math.min(i%PAGE,12)*25}ms">
     <div class="chead"><div class="who">${avatar(it,28)}<span class="nm">${esc(it.name||it.author)}</span><span class="hd">@${esc(it.author)}</span></div>${badge(it)}</div>
     <h3>${esc(it.title)}</h3>${v}
-    ${it.thumb ? `<img class="thumb" loading="lazy" decoding="async" src="${esc(it.thumb)}" alt="">` : ''}
+    ${it.thumb ? `<img class="thumb" loading="lazy" decoding="async" src="${esc(it.thumb)}" data-fb="${esc(it.thumb_fb||'')}" alt="">` : ''}
     <div class="tags">${it.topic?`<span class="tag topic">${esc(it.topic)}</span>`:''}${it.learn_type?`<span class="tag">${esc(it.learn_type)}</span>`:''}${it.is_article?'<span class="tag">长文</span>':''}${it.thread_len>1?`<span class="tag">线程 ${it.thread_len}</span>`:''}</div>
     <div class="cfoot"><span>${read.has(it.id)?'':'<i class="unread" title="未读"></i>'}${day(it.created_at)}</span><span class="nums"><span title="点赞">♥ ${num(it.likes)}</span><span title="收藏">🔖 ${num(it.bookmarks)}</span>${it.views?`<span title="浏览">👁 ${num(it.views)}</span>`:''}</span></div>
   </article>`;
@@ -375,13 +375,13 @@ function openAt(i){
   $('#rbody').innerHTML = [
     `<div class="rtags">${it.topic?`<span class="tag topic">${esc(it.topic)}</span>`:''}${it.learn_type?`<span class="tag">${esc(it.learn_type)}</span>`:''}${(it.concepts||[]).map(c=>`<span class="tag"># ${esc(c)}</span>`).join('')}</div>`,
     `<h1 class="rtitle">${esc(it.title)}</h1>`,
-    cover ? `<img class="cover" src="${esc(cover.src)}" alt="${esc(cover.alt||'')}" data-zoom>` : '',
+    cover ? `<img class="cover" src="${esc(cover.src)}" data-fb="${esc(cover.fb||'')}" alt="${esc(cover.alt||'')}" data-zoom>` : '',
     scoreCard(it),
     `<div class="prose">`,
     it.thread && it.thread.length ? `<div class="tw" data-n="1">${paras(it.text)}</div>` + it.thread.map((t,j)=>`<div class="tw" data-n="${j+2}">${paras(t)}</div>`).join('') : paras(it.text),
     it.is_article ? `<h2>${esc(it.article_title||'长文')}</h2>${it.article_text ? paras(it.article_text) : '<p class="missing">长文正文没有抓到，可以用浏览器导出补齐，或在 X 打开阅读。</p>'}` : '',
     (it.quoted||[]).map(q=>`<div class="qcard"><div class="who"><span class="nm">@${esc(q.author)}</span><span class="hd">${q.type==='quoted'?'引用':'回复'}</span></div>${paras(q.text)}<a href="${esc(q.url)}" target="_blank" rel="noopener">查看原帖 ↗</a></div>`).join(''),
-    rest.length ? `<div class="gallery">${rest.map(m => m.type==='photo' ? `<img loading="lazy" src="${esc(m.src)}" alt="${esc(m.alt||'')}" data-zoom>` : `<video controls preload="metadata" playsinline src="${esc(m.src)}"></video>`).join('')}</div>` : '',
+    rest.length ? `<div class="gallery">${rest.map(m => m.type==='photo' ? `<img loading="lazy" src="${esc(m.src)}" data-fb="${esc(m.fb||'')}" alt="${esc(m.alt||'')}" data-zoom>` : `<video controls preload="metadata" playsinline src="${esc(m.src)}"></video>`).join('')}</div>` : '',
     `</div>`,
   ].join('');
   $('#ractions').innerHTML = `<a class="act primary" href="${esc(it.url)}" target="_blank" rel="noopener">在 X 打开 ↗</a>${D.vault&&it.note?`<a class="act" href="obsidian://open?vault=${encodeURIComponent(D.vault)}&file=${encodeURIComponent(it.note)}">在 Obsidian 打开</a>`:''}<button class="act" data-copy>复制链接</button>`;
@@ -443,6 +443,15 @@ const startId = readHash();
 if (st.learn || st.author || st.unread || st.adult || st.outdated) { $('#panel').classList.add('open'); $('#expand').textContent = '收起 ▴'; }
 syncInputs(); render(!!startId);
 if (startId) openId(startId);
+
+// Images: fall back to the X CDN copy when the local file is missing; hide a card thumbnail that still fails.
+document.addEventListener('error', e => {
+  const el = e.target;
+  if (!(el instanceof HTMLImageElement)) return;
+  const fb = el.dataset.fb;
+  if (fb && el.getAttribute('src') !== fb) { el.src = fb; return; }
+  if (el.classList.contains('thumb') || el.classList.contains('cover')) el.style.display = 'none';
+}, true);
 </script>
 </body>
 </html>

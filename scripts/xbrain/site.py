@@ -24,8 +24,12 @@ def site_record(it, root, site_dir):
     for m in it["media"]:
         src = _rel_media(m["local"], site_dir, root) or m["remote"]
         if src:
-            media.append({"type": m["type"], "src": src, "alt": m.get("alt")})
-    thumb = next((m["src"] for m in media if m["type"] == "photo"), None)
+            # fb: the X CDN copy, used by the page when the local file is missing or unreadable
+            fb = m["remote"] if m["type"] == "photo" and m["remote"] != src else None
+            media.append({"type": m["type"], "src": src, "fb": fb, "alt": m.get("alt")})
+    first = next((m for m in media if m["type"] == "photo"), None)
+    thumb = first["src"] if first else None
+    thumb_fb = first["fb"] if first else None
     art = it["article"] or {}
     note = None
     if j:
@@ -43,7 +47,7 @@ def site_record(it, root, site_dir):
         "concepts": j.get("concepts"), "retweeted_by": it.get("retweeted_by"), "outdated": bool(j.get("outdated")), "adult": bool(j.get("adult")),
         "text": it["text"], "thread": it["thread"], "quoted": it["quoted"],
         "is_article": bool(it["article"]), "article_title": art.get("title"), "article_text": art.get("text"),
-        "thread_len": 1 + len(it["thread"]), "media": media, "thumb": thumb, "note": note,
+        "thread_len": 1 + len(it["thread"]), "media": media, "thumb": thumb, "thumb_fb": thumb_fb, "note": note,
     }
 
 
