@@ -47,6 +47,7 @@ def _full_text(post):
     return ((post.get("note_tweet") or {}).get("text")) or post.get("text", "")
 
 
+_SKIP_KEYS = {"core", "user_results", "user", "author", "profile_bio", "affiliates_highlighted_label"}
 _SKIP_HOSTS = ("x.com/", "twitter.com/", "t.co/", "pic.x.com", "pic.twitter.com")
 
 
@@ -56,8 +57,9 @@ def _expanded_urls(o, out):
         u = o.get("expanded_url") or o.get("unwound_url")
         if isinstance(u, str):
             out.append(u)
-        for v in o.values():
-            _expanded_urls(v, out)
+        for k, v in o.items():
+            if k not in _SKIP_KEYS:  # author profiles carry bio/homepage links, not the post's
+                _expanded_urls(v, out)
     elif isinstance(o, list):
         for v in o:
             _expanded_urls(v, out)

@@ -243,6 +243,9 @@ _rt = normalize.as_reading_text(_it)
 assert "[图片 1]" in _rt and "[外链] https://example.com/post" in _rt, _rt[-300:]
 assert normalize._links({"urls": [{"expanded_url": "https://x.com/a/status/1"}, {"expanded_url": "https://arxiv.org/abs/1"}]}) == ["https://arxiv.org/abs/1"]
 
+assert normalize._links({"legacy": {"entities": {"urls": [{"expanded_url": "https://a.dev/x"}]}},
+                         "core": {"user_results": {"result": {"profile_bio": {"entities": {"url": {"urls": [{"expanded_url": "https://linktr.ee/me"}]}}}}}}}) == ["https://a.dev/x"]
+
 # onboarding state machine: after init the next stage is moving bookmarks in, no X developer app needed
 _fresh = tmp / "fresh"
 os.environ["XBRAIN_VAULT"] = str(_fresh)
