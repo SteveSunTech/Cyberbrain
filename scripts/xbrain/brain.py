@@ -244,9 +244,6 @@ def write_source_notes(items, root=None):
 # ---------- topic hub pages ----------
 
 TOPIC_START, TOPIC_END = "<!-- xbrain:topic:start -->", "<!-- xbrain:topic:end -->"
-C_LIST_MAX = 30
-
-
 def render_topic_block(topic, entries):
     """entries: [(note_name, judgment, created)] for one topic. Deterministic, rebuilt on every build."""
     by = {g: sorted([e for e in entries if e[1]["grade"] == g], key=lambda e: -e[1]["total"]) for g in "SABC"}
@@ -261,11 +258,9 @@ def render_topic_block(topic, entries):
             lines += [f"- [[{n}]] · {j['total']} 分 · {j['summary']}" for n, j, _ in by[g]]
             lines.append("")
     if by["C"]:
-        cs = sorted(by["C"], key=lambda e: e[2] or "", reverse=True)
+        cs = by["C"]  # all of them, highest score first
         lines += [f"### {GRADE_LABEL['C']}（{len(cs)}）"]
-        lines += [f"- [[{n}]] · {j['total']} 分" for n, j, _ in cs[:C_LIST_MAX]]
-        if len(cs) > C_LIST_MAX:
-            lines.append(f"- ……另有 {len(cs) - C_LIST_MAX} 条，在学习站按主题筛选查看")
+        lines += [f"- [[{n}]] · {j['total']} 分" for n, j, _ in cs]
         lines.append("")
     lines.append(TOPIC_END)
     return "\n".join(lines)
