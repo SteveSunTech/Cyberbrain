@@ -63,7 +63,8 @@ def onboarding_prompt(s: dict) -> str:
         return ""
     root = vault_root()
     cfg = read_json(meta_dir(root) / "config.json", None) if (root / ".xbrain").is_dir() else None
-    if cfg and (cfg.get("onboarding") or {}).get("autosync") in ("on", "off"):
+    ob = (cfg or {}).get("onboarding") or {}
+    if ob.get("autosync") in ("on", "off") and ob.get("content") in ("done", "skip"):
         return ""
     where = "还没开始" if not cfg else "做到一半"
     return (f"Cyberbrain 插件已安装，首次引导{where}。用户这次开口后，先用 cyberbrain:xbrain 技能，以 X管家 身份主动开场，"

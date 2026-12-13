@@ -48,7 +48,7 @@ def cmd_init(a):
     print(f"已初始化: {root}")
 
 
-# What the user sees: six stages. Internal steps map onto them.
+# What the user sees: seven stages. Internal steps map onto them.
 STAGES = [
     (1, "准备", "检查环境，建好你的库"),
     (2, "搬收藏", "把 X 收藏全部搬进库里"),
@@ -56,13 +56,14 @@ STAGES = [
     (4, "建知识库", "把好内容沉淀成互相链接的 wiki"),
     (5, "看成果", "打开学习站和 Obsidian"),
     (6, "自动同步", "以后新收藏自动进库"),
+    (7, "写内容", "从收藏里找选题，写成可以直接发的内容"),
 ]
-STEP_STAGE = {"init": 1, "full_sync": 2, "scoring": 3, "topics": 3, "wiki": 4, "site": 5, "autosync": 6, "done": 6}
+STEP_STAGE = {"init": 1, "full_sync": 2, "scoring": 3, "topics": 3, "wiki": 4, "site": 5, "autosync": 6, "content": 7, "done": 7}
 
 
 def next_onboarding_step(root, init):
     """Deterministic state machine: the code decides where onboarding stands, the agent only talks.
-    No question is asked here except autosync; everything else has a default."""
+    The user is asked only at autosync and content; everything else has a default."""
     if not init:
         return "init"
     cfg = load_config(root)
@@ -81,14 +82,16 @@ def next_onboarding_step(root, init):
         return "site"
     if ob.get("autosync") not in ("on", "off"):
         return "autosync"
+    if ob.get("content") not in ("done", "skip"):
+        return "content"
     return "done"
 
 
 def onboarding_view(root, init):
     step = next_onboarding_step(root, init)
     n = STEP_STAGE[step]
-    bar = "▓" * n + "░" * (6 - n)
-    return {"step": step, "stage": n, "stage_label": STAGES[n - 1][1], "progress": f"{bar} {n}/6",
+    bar = "▓" * n + "░" * (len(STAGES) - n)
+    return {"step": step, "stage": n, "stage_label": STAGES[n - 1][1], "progress": f"{bar} {n}/{len(STAGES)}",
             "stages": [{"n": i, "label": l, "what": w} for i, l, w in STAGES]}
 
 

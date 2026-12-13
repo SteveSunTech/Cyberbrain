@@ -158,6 +158,7 @@ assert (_root := __import__("pathlib").Path(os.environ["XBRAIN_VAULT"]) / "00_In
 # auto-sync on Claude start: off by default, on -> hook spawns worker once, throttled
 from xbrain import autosync as AS
 cli.main(["config-set", "onboarding.autosync", "off"])   # this vault is past onboarding
+cli.main(["config-set", "onboarding.content", "skip"])
 assert AS.run_hook("x") == ""
 cli.main(["autosync", "on"])
 spawned = []
@@ -216,7 +217,7 @@ assert "首次引导还没开始" in AS.onboarding_prompt(AS.load_settings())
 cli.main(["init", "--vault", str(_fresh)])
 assert cli.next_onboarding_step(_fresh, True) == "full_sync"
 v = cli.onboarding_view(_fresh, True)
-assert v["stage"] == 2 and v["progress"].endswith("2/6"), v
+assert v["stage"] == 2 and v["progress"] == "▓▓░░░░░ 2/7", v
 (tmp / "cap2.json").write_text(json.dumps(cap))
 os.environ["XBRAIN_TRIAL_LIMIT"] = "1"
 cli.main(["import-capture", str(tmp / "cap2.json")])
@@ -227,5 +228,7 @@ cli.main(["config-set", "onboarding.full_sync", "done"])
 assert cli.next_onboarding_step(_fresh, True) == "scoring"
 cli.main(["doctor"])
 cli.main(["config-set", "onboarding.autosync", "off"])
+assert "首次引导做到一半" in AS.onboarding_prompt(AS.load_settings())   # content step still open
+cli.main(["config-set", "onboarding.content", "skip"])
 assert AS.onboarding_prompt(AS.load_settings()) == ""
 print("ALL OK", tmp)
