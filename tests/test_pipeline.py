@@ -200,6 +200,13 @@ assert AS2.process_pending(_v) == {}
 _args = (tmp / "claude_args.txt").read_text()
 assert "dontAsk" in _args and "xbrain_cli.py *)" in _args and f"Edit(//{str(_v.resolve()).lstrip('/')}/**)" in _args, _args[-400:]
 
+# local media links from the site resolve to the real file
+from xbrain import site as _site
+_sd = _v / "03_Output" / "site"
+_rel = _site._rel_media("01_Sources/X收藏/_raw/media/1/a.jpg", _sd, _v)
+assert _rel == "../../01_Sources/X收藏/_raw/media/1/a.jpg", _rel
+assert (_sd / _rel).resolve() == (_v / "01_Sources/X收藏/_raw/media/1/a.jpg").resolve()
+
 # onboarding state machine
 from pathlib import Path as _P
 root = _P(os.environ["XBRAIN_VAULT"])

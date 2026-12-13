@@ -15,7 +15,8 @@ PLUGIN_ROOT = Path(__file__).resolve().parents[2]
 def _rel_media(local, site_dir, root):
     if not local:
         return None
-    return Path("../" * len(site_dir.relative_to(root).parts)).as_posix() + local
+    # plain string: Path() would drop the trailing slash and glue "../.." onto the folder name
+    return "../" * len(site_dir.relative_to(root).parts) + local
 
 
 def site_record(it, root, site_dir):
