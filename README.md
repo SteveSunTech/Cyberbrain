@@ -63,4 +63,4 @@ X 收藏 ──sync──▶ 01_Sources/X收藏/_raw（原样存档，永不改�
 sh ~/projects/Cyberbrain/scripts/try-onboarding.sh 100
 ```
 
-它在终端里开一个 Claude，用独立的测试库（`~/Documents/Cyberbrain-test`）和独立的配置（`~/.cyberbrain-test`），只导入最新 100 条，不碰你正在用的库和 X 登录。随便说一句话，X管家就会开场。测完删掉这两个文件夹即可。
+它在终端里开一个 Claude，用独立的测试库（`~/Documents/Cyberbrain-test`）和独立的配置（`~/.cyberbrain-test`），只导入最新 100 条，不碰你正在用的库和 X 登录。随便说一句话，赛博大脑-X收藏管家就会开场。测完删掉这两个文件夹即可。

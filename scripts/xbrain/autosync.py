@@ -56,7 +56,7 @@ def _age_h(iso):
 
 
 def onboarding_prompt(s: dict) -> str:
-    """First sessions after install: tell Claude to greet as X管家 and walk the user through setup.
+    """First sessions after install: tell Claude to greet as 赛博大脑-X收藏管家 and walk the user through setup.
     Cheap on purpose (reads one json); stops once onboarding reaches the autosync answer or the user snoozes it."""
     from .config import vault_root
     if s.get("onboarding_snooze"):
@@ -67,7 +67,7 @@ def onboarding_prompt(s: dict) -> str:
     if ob.get("autosync") in ("on", "off") and ob.get("content") in ("done", "skip"):
         return ""
     where = "还没开始" if not cfg else "做到一半"
-    return (f"Cyberbrain 插件已安装，首次引导{where}。用户这次开口后，先用 cyberbrain:xbrain 技能，以 X管家 身份主动开场，"
+    return (f"Cyberbrain 插件已安装，首次引导{where}。用户这次开口后，先用 cyberbrain:xbrain 技能，以 赛博大脑-X收藏管家 身份主动开场，"
             "按技能里的「首次引导」一步步带用户走（中途断过就从断点接着走，并说明从哪继续）。"
             "如果用户这次明显是来做别的事，先帮他把那件事做完，最后用一句话提一下引导还没做完、随时可以开始。")
 
