@@ -34,7 +34,7 @@ header.top{padding-top:40px;padding-bottom:8px;display:flex;justify-content:spac
 h1{font-size:34px;line-height:1.2;margin:0 0 8px;letter-spacing:-.02em}
 h1 em{font-style:normal;color:var(--accent)}
 .meta{color:var(--muted);font-size:14px}
-.stats{display:flex;gap:22px}
+
 .stat b{display:block;font-size:22px;letter-spacing:-.02em}
 .stat span{color:var(--muted);font-size:12px}
 
@@ -178,7 +178,7 @@ dialog.lightbox::backdrop{background:rgba(0,0,0,.88)}
 dialog.lightbox img{max-width:94vw;max-height:92vh;border-radius:8px;cursor:zoom-out}
 
 @media (max-width:720px){
-  .wrap{padding:0 16px}h1{font-size:26px}.stats{display:none}
+  .wrap{padding:0 16px}h1{font-size:26px}
   .row>.label{flex:0 0 auto;font-size:12px;padding-top:8px}
   .row>.label:empty{display:none}
   .chips{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding-bottom:2px;margin-right:-16px;padding-right:16px}
@@ -211,7 +211,6 @@ dialog.lightbox img{max-width:94vw;max-height:92vh;border-radius:8px;cursor:zoom
     <div class="meta" id="meta"></div>
     </div>
   </div>
-  <div class="stats" id="stats"></div>
 </header>
 
 <section class="panel wrap" id="panel" aria-label="筛选">
@@ -438,7 +437,6 @@ new IntersectionObserver(es => { if (es[0].isIntersecting && shown < view.length
 // ---------- boot ----------
 $('#meta').textContent = D.meta;
 const judged = items.filter(it=>it.grade);
-$('#stats').innerHTML = [['S 级', judged.filter(i=>i.grade==='S').length], ['A 级', judged.filter(i=>i.grade==='A').length], ['未读', items.filter(i=>!read.has(i.id)&&!i.sensitive).length]].map(([l,n])=>`<div class="stat"><b>${n}</b><span>${l}</span></div>`).join('');
 const startId = readHash();
 if (st.learn || st.author || st.unread || st.adult || st.outdated) { $('#panel').classList.add('open'); $('#expand').textContent = '收起 ▴'; }
 syncInputs(); render(!!startId);
