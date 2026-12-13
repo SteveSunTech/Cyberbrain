@@ -89,10 +89,12 @@ def _from_exporter(o):
             "media": media, "referenced": []}
 
 
-def import_file(path, root=None, overwrite_api=False):
+def import_file(path, root=None, overwrite_api=False, limit=None):
     data = json.loads(Path(path).read_text(encoding="utf-8"))
     if isinstance(data, dict):
         data = data.get("data") or data.get("tweets") or list(data.values())
+    if limit:
+        data = data[:limit]          # exports list newest first
     state = load_state(root)
     added, enriched = [], []
     for o in data:

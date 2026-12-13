@@ -157,6 +157,7 @@ assert (_root := __import__("pathlib").Path(os.environ["XBRAIN_VAULT"]) / "00_In
 
 # auto-sync on Claude start: off by default, on -> hook spawns worker once, throttled
 from xbrain import autosync as AS
+cli.main(["config-set", "onboarding.autosync", "off"])   # this vault is past onboarding
 assert AS.run_hook("x") == ""
 cli.main(["autosync", "on"])
 spawned = []
@@ -207,12 +208,24 @@ _rel = _site._rel_media("01_Sources/X收藏/_raw/media/1/a.jpg", _sd, _v)
 assert _rel == "../../01_Sources/X收藏/_raw/media/1/a.jpg", _rel
 assert (_sd / _rel).resolve() == (_v / "01_Sources/X收藏/_raw/media/1/a.jpg").resolve()
 
-# onboarding state machine
-from pathlib import Path as _P
-root = _P(os.environ["XBRAIN_VAULT"])
-step = cli.next_onboarding_step(root, True)
-assert step == "x_app", step
-cli.main(["config-set", "x.client_id", "abc"])
-assert cli.next_onboarding_step(root, True) in ("x_login", "full_sync")
-assert cli.next_onboarding_step(root / "nope", False) == "init"
+# onboarding state machine: after init the next stage is moving bookmarks in, no X developer app needed
+_fresh = tmp / "fresh"
+os.environ["XBRAIN_VAULT"] = str(_fresh)
+assert cli.next_onboarding_step(_fresh, False) == "init"
+assert "首次引导还没开始" in AS.onboarding_prompt(AS.load_settings())
+cli.main(["init", "--vault", str(_fresh)])
+assert cli.next_onboarding_step(_fresh, True) == "full_sync"
+v = cli.onboarding_view(_fresh, True)
+assert v["stage"] == 2 and v["progress"].endswith("2/6"), v
+(tmp / "cap2.json").write_text(json.dumps(cap))
+os.environ["XBRAIN_TRIAL_LIMIT"] = "1"
+cli.main(["import-capture", str(tmp / "cap2.json")])
+del os.environ["XBRAIN_TRIAL_LIMIT"]
+from xbrain.config import load_state as _ls
+assert len(_ls(_fresh)["known"]) == 1
+cli.main(["config-set", "onboarding.full_sync", "done"])
+assert cli.next_onboarding_step(_fresh, True) == "scoring"
+cli.main(["doctor"])
+cli.main(["config-set", "onboarding.autosync", "off"])
+assert AS.onboarding_prompt(AS.load_settings()) == ""
 print("ALL OK", tmp)

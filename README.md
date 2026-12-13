@@ -56,3 +56,11 @@ X 收藏 ──sync──▶ 01_Sources/X收藏/_raw（原样存档，永不改�
 - **Memory / RAG 的替代**：不是每次检索原文，而是维护一份不断更新的 wiki（Karpathy 的思路）。
 - **Evals（评估）**：下一步可以挑 30 条收藏人工打分，和模型打分对比，调评分提示词，这就是 eval。
 - **Orchestration（编排）**：首次评分时主会话把几百条切成小批，并行派出 `xbrain-scorer` 子 agent；它们不共享对话，只共享库里的文件。定时任务再把同步、评分、周刊、内容产出串起来。
+
+## 试一遍新用户引导
+
+```sh
+sh ~/projects/Cyberbrain/scripts/try-onboarding.sh 100
+```
+
+它在终端里开一个 Claude，用独立的测试库（`~/Documents/Cyberbrain-test`）和独立的配置（`~/.cyberbrain-test`），只导入最新 100 条，不碰你正在用的库和 X 登录。随便说一句话，X管家就会开场。测完删掉这两个文件夹即可。

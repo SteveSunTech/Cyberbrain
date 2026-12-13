@@ -44,7 +44,14 @@ def vault_root() -> Path:
     for cand in [p, *p.parents]:
         if (cand / ".xbrain").is_dir():
             return cand
-    return p
+    # the vault this machine was set up with, else the default location for a new one
+    try:
+        s = json.loads((token_path().parent / "autosync.json").read_text(encoding="utf-8"))
+        if s.get("vault"):
+            return Path(s["vault"]).expanduser().resolve()
+    except (OSError, ValueError):
+        pass
+    return (Path.home() / "Documents" / "Cyberbrain").resolve()
 
 
 def layer(name: str, root: Path | None = None) -> Path:

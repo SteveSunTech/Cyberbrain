@@ -48,42 +48,30 @@ def cmd_init(a):
     print(f"已初始化: {root}")
 
 
-ONBOARDING_STEPS = [
-    ("init", "建库"),
-    ("x_app", "建 X 开发者 App，拿 Client ID"),
-    ("x_login", "授权登录 X"),
-    ("full_sync", "全量拉取收藏（API + 浏览器导出补齐）"),
-    ("articles", "补长文正文"),
-    ("calibrate", "评 10 条，和用户校准评分尺度"),
-    ("scoring", "给全部收藏评分分类"),
-    ("topics", "看「其他」是否需要新主题"),
-    ("wiki", "把 S/A/B 级沉淀进 wiki"),
-    ("site", "生成学习站，打开 Obsidian"),
-    ("autosync", "问用户要不要自动同步（每次打开 Claude 时）"),
-    ("content", "设置周刊和每日内容"),
+# What the user sees: six stages. Internal steps map onto them.
+STAGES = [
+    (1, "准备", "检查环境，建好你的库"),
+    (2, "搬收藏", "把 X 收藏全部搬进库里"),
+    (3, "整理", "给每条收藏打分、分主题"),
+    (4, "建知识库", "把好内容沉淀成互相链接的 wiki"),
+    (5, "看成果", "打开学习站和 Obsidian"),
+    (6, "自动同步", "以后新收藏自动进库"),
 ]
+STEP_STAGE = {"init": 1, "full_sync": 2, "scoring": 3, "topics": 3, "wiki": 4, "site": 5, "autosync": 6, "done": 6}
 
 
 def next_onboarding_step(root, init):
-    """Deterministic state machine: the code decides where onboarding stands, the agent only talks."""
+    """Deterministic state machine: the code decides where onboarding stands, the agent only talks.
+    No question is asked here except autosync; everything else has a default."""
     if not init:
         return "init"
     cfg = load_config(root)
     ob = cfg.get("onboarding") or {}
     state = load_state(root)
-    items = normalize.all_items(root, cfg.get("since"))
-    judged = [brain.get_judgment(it["id"], root) for it in items]
-    if not cfg["x"].get("client_id"):
-        return "x_app"
-    if not token_path().exists():
-        return "x_login"
     if not state["known"] or ob.get("full_sync") != "done":
         return "full_sync"
-    if any(it["article"] and not it["article"]["complete"] for it in items) and ob.get("articles") != "skip":
-        return "articles"
-    if ob.get("calibrate") != "done":
-        return "calibrate"
-    if not all(judged):
+    items = normalize.all_items(root, cfg.get("since"))
+    if not all(brain.get_judgment(it["id"], root) for it in items):
         return "scoring"
     if ob.get("topics") not in ("done", "skip"):
         return "topics"
@@ -93,18 +81,24 @@ def next_onboarding_step(root, init):
         return "site"
     if ob.get("autosync") not in ("on", "off"):
         return "autosync"
-    if ob.get("content") not in ("done", "skip"):
-        return "content"
     return "done"
+
+
+def onboarding_view(root, init):
+    step = next_onboarding_step(root, init)
+    n = STEP_STAGE[step]
+    bar = "▓" * n + "░" * (6 - n)
+    return {"step": step, "stage": n, "stage_label": STAGES[n - 1][1], "progress": f"{bar} {n}/6",
+            "stages": [{"n": i, "label": l, "what": w} for i, l, w in STAGES]}
 
 
 def cmd_status(a):
     root = vault_root()
     init = (meta_dir(root) / "config.json").exists()
     out = {"vault": str(root), "initialized": init}
-    step = next_onboarding_step(root, init)
-    out["onboarding_next"] = step
-    out["onboarding_steps"] = [{"step": k, "label": v} for k, v in ONBOARDING_STEPS]
+    ob = onboarding_view(root, init)
+    out["onboarding_next"] = ob["step"]
+    out["onboarding"] = ob
     if init:
         cfg = load_config(root)
         state = load_state(root)
@@ -120,6 +114,42 @@ def cmd_status(a):
             "content": cfg.get("content"),
             "first_run": len(state["known"]) == 0,
         })
+    print(json.dumps(out, ensure_ascii=False, indent=2))
+
+
+def cmd_snooze(a):
+    from . import autosync
+    s = autosync.load_settings()
+    s["onboarding_snooze"] = not a.off
+    autosync.save_settings(s)
+    print("已停止首次引导提醒" if not a.off else "已恢复首次引导提醒")
+
+
+def cmd_doctor(a):
+    """Environment check for onboarding. Prints JSON; each problem comes with a fix the agent can read out."""
+    import os
+    import platform
+    from . import autosync
+    root = vault_root()
+    probe = root if root.exists() else root.parent
+    while not probe.exists():
+        probe = probe.parent
+    free_gb = shutil.disk_usage(probe).free / 1e9
+    checks = []
+    py_ok = sys.version_info >= (3, 9)
+    checks.append({"name": "python", "ok": py_ok, "detail": platform.python_version(),
+                   "fix": None if py_ok else "需要 Python 3.9 以上。macOS 上装 Xcode 命令行工具即可：xcode-select --install"})
+    checks.append({"name": "disk", "ok": free_gb > 5, "detail": f"可用 {free_gb:.0f} GB",
+                   "fix": None if free_gb > 5 else "空间不足 5GB，只下图片不下视频（x.video_quality=none）"})
+    claude = autosync.find_claude()
+    checks.append({"name": "claude_cli", "ok": bool(claude), "detail": claude,
+                   "fix": None if claude else "后台自动整理需要 claude 命令行；没有也能用，只是新收藏要在对话里整理"})
+    trial = int(os.environ.get("XBRAIN_TRIAL_LIMIT") or 0) or None
+    out = {"vault": str(root), "vault_exists": root.exists(),
+           "vault_initialized": (meta_dir(root) / "config.json").exists(),
+           "trial_limit": trial, "free_gb": round(free_gb, 1),
+           "media_estimate_gb_per_1000": 5.5, "checks": checks,
+           "ok": all(c["ok"] for c in checks if c["name"] != "claude_cli")}
     print(json.dumps(out, ensure_ascii=False, indent=2))
 
 
@@ -170,7 +200,9 @@ def cmd_import_capture(a):
     dst = layer("inbox", root) / src.name
     if src.resolve() != dst.resolve():
         shutil.move(str(src), dst)
-    r = import_file(dst, root)
+    import os
+    limit = a.limit or int(os.environ.get("XBRAIN_TRIAL_LIMIT") or 0) or None
+    r = import_file(dst, root, limit=limit)
     brain.append_log("import-capture", f"{dst.name} added={r['added']} enriched={r['enriched']}")
     print(json.dumps({"file": str(dst.relative_to(root)), **r}, ensure_ascii=False))
 
@@ -396,13 +428,15 @@ def main(argv=None):
     x.set_defaults(f=cmd_weekly_data)
     x = s.add_parser("weekly-render"); x.add_argument("spec"); x.set_defaults(f=cmd_weekly_render)
     x = s.add_parser("log"); x.add_argument("kind"); x.add_argument("msg"); x.set_defaults(f=cmd_log)
+    x = s.add_parser("doctor"); x.set_defaults(f=cmd_doctor)
+    x = s.add_parser("onboarding-snooze"); x.add_argument("--off", action="store_true"); x.set_defaults(f=cmd_snooze)
     x = s.add_parser("autosync"); x.add_argument("action", choices=["on", "off", "status"])
     x.add_argument("--min-hours", type=float); x.set_defaults(f=cmd_autosync)
     x = s.add_parser("backup"); x.add_argument("--setup", action="store_true"); x.add_argument("--remote")
     x.add_argument("-m", "--message"); x.set_defaults(f=cmd_backup)
     x = s.add_parser("autosync-run"); x.set_defaults(f=cmd_autosync_run)
     x = s.add_parser("autosync-worker"); x.set_defaults(f=cmd_autosync_worker)
-    x = s.add_parser("import-capture"); x.add_argument("file", nargs="?"); x.set_defaults(f=cmd_import_capture)
+    x = s.add_parser("import-capture"); x.add_argument("file", nargs="?"); x.add_argument("--limit", type=int); x.set_defaults(f=cmd_import_capture)
     x = s.add_parser("config-set"); x.add_argument("key"); x.add_argument("value"); x.set_defaults(f=cmd_config)
     a = p.parse_args(argv)
     a.f(a)
