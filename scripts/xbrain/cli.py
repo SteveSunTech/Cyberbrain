@@ -68,6 +68,8 @@ def next_onboarding_step(root, init):
         return "init"
     cfg = load_config(root)
     ob = cfg.get("onboarding") or {}
+    if ob.get("autosync") in ("on", "off") and ob.get("content") in ("done", "skip"):
+        return "done"   # finished once; new bookmarks are daily work, not onboarding
     state = load_state(root)
     if not state["known"] or ob.get("full_sync") != "done":
         return "full_sync"

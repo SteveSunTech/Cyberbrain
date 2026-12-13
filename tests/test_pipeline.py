@@ -231,4 +231,5 @@ cli.main(["config-set", "onboarding.autosync", "off"])
 assert "首次引导做到一半" in AS.onboarding_prompt(AS.load_settings())   # content step still open
 cli.main(["config-set", "onboarding.content", "skip"])
 assert AS.onboarding_prompt(AS.load_settings()) == ""
+assert cli.next_onboarding_step(_fresh, True) == "done"   # finished vaults stay done even with unscored items
 print("ALL OK", tmp)
