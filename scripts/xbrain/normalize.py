@@ -2,8 +2,9 @@
 Derived data: safe to delete and rebuild from 00_raw at any time."""
 import datetime as dt
 import email.utils
+from pathlib import Path
 
-from .config import load_state, read_json
+from .config import load_state, read_json, vault_root
 from .sync import bundle_path, existing_ids
 
 
@@ -44,6 +45,35 @@ def _article(post, web, fill=None):
 
 def _full_text(post):
     return ((post.get("note_tweet") or {}).get("text")) or post.get("text", "")
+
+
+_SKIP_HOSTS = ("x.com/", "twitter.com/", "t.co/", "pic.x.com", "pic.twitter.com")
+
+
+def _expanded_urls(o, out):
+    """Collect every expanded_url in a nested raw object (API entities or GraphQL legacy)."""
+    if isinstance(o, dict):
+        u = o.get("expanded_url") or o.get("unwound_url")
+        if isinstance(u, str):
+            out.append(u)
+        for v in o.values():
+            _expanded_urls(v, out)
+    elif isinstance(o, list):
+        for v in o:
+            _expanded_urls(v, out)
+    return out
+
+
+def _links(*objs):
+    seen, out = set(), []
+    for o in objs:
+        for u in _expanded_urls(o, []):
+            bare = u.split("://", 1)[-1].replace("www.", "", 1)
+            if any(bare.startswith(h) for h in _SKIP_HOSTS) or u in seen:
+                continue
+            seen.add(u)
+            out.append(u)
+    return out
 
 
 def normalize(pid, root=None, rank=None):
@@ -90,6 +120,8 @@ def normalize(pid, root=None, rank=None):
         "article": _article(post, web, fill) if not rt else _article(post, None),
         "quoted": quoted,
         "media": media,
+        "links": _links(post.get("entities"), b.get("original") if not rt else None,
+                        (web or {}).get("original") if not rt else None),
         "metrics": {k: m.get(k, 0) for k in ("like_count", "retweet_count", "quote_count",
                                                "reply_count", "bookmark_count", "impression_count")},
         "hot": m.get("like_count", 0) + m.get("bookmark_count", 0) + 2 * m.get("retweet_count", 0) + m.get("quote_count", 0),
@@ -117,7 +149,7 @@ def all_items(root=None, since=None):
     return out
 
 
-def as_reading_text(it, max_chars=12000):
+def as_reading_text(it, max_chars=12000, root=None):
     """Compact plain text for the LLM to judge."""
     parts = [f"ID: {it['id']}", f"作者: @{it['author']['username']} ({it['author']['name']})",
              f"发布: {it['created_at']}", f"链接: {it['url']}",
@@ -130,7 +162,14 @@ def as_reading_text(it, max_chars=12000):
         parts += ["", f"[线程 {i}] {t}"]
     for q in it["quoted"]:
         parts += ["", f"[{q['type']} @{q['author']}] {q['text']}"]
-    if it["media"]:
-        parts += ["", f"[媒体 {len(it['media'])} 个: " + ", ".join(m['type'] or '?' for m in it['media']) + "]"]
+    for i, m in enumerate(it["media"], 1):
+        kind = {"photo": "图片", "video": "视频", "animated_gif": "动图"}.get(m["type"], m["type"] or "媒体")
+        where = (str(Path(root or vault_root()) / m["local"]) if m.get("local") else m.get("remote")) or "无文件"
+        line = f"[{kind} {i}] {where}"
+        if m.get("alt"):
+            line += f"（图片说明：{m['alt']}）"
+        parts += ["", line]
+    for u in it.get("links", []):
+        parts += ["", f"[外链] {u}"]
     s = "\n".join(parts)
     return s if len(s) <= max_chars else s[:max_chars] + "\n…(已截断)"

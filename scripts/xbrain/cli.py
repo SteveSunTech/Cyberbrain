@@ -302,6 +302,43 @@ def cmd_pending(a):
             print(it["id"], f"@{it['author']['username']}", (it["text"] or "")[:60].replace("\n", " "))
 
 
+def _rescore_reason(it, j, short_chars=140):
+    """Why a judged item may have been under-scored because the scorer only read text."""
+    import re as _re
+    body = _re.sub(r"https?://\S+", "", it["text"] or "").strip()
+    photos = [m for m in it["media"] if m["type"] == "photo"]
+    reasons = []
+    if photos and not it["article"] and not it["thread"] and len(body) < short_chars:
+        reasons.append("短文带图")
+    if not it["thread"] and ("🧵" in (it["text"] or "") or _re.search(r"\bthread\b|下面是|如下[:：]?$", it["text"] or "", _re.I)):
+        reasons.append("推文串缺失")
+    if photos and not reasons:
+        reasons.append("带图")
+    return reasons
+
+
+def cmd_rescore_candidates(a):
+    root = vault_root()
+    grades = set((a.grades or "B,C").split(","))
+    out = []
+    for it in normalize.all_items(root):
+        j = brain.get_judgment(it["id"], root)
+        if not j or j.get("grade") not in grades:
+            continue
+        r = _rescore_reason(it, j)
+        if a.short_only and "短文带图" not in r and "推文串缺失" not in r:
+            continue
+        if r:
+            out.append((it["id"], j["grade"], j["total"], r))
+    if a.ids_only:
+        print("\n".join(o[0] for o in out))
+        return
+    from collections import Counter
+    c = Counter(r for o in out for r in o[3])
+    print(json.dumps({"count": len(out), "by_grade": Counter(o[1] for o in out), "by_reason": c},
+                     ensure_ascii=False))
+
+
 def cmd_show(a):
     for pid in a.ids:
         it = normalize.normalize(pid, vault_root())
@@ -451,6 +488,9 @@ def main(argv=None):
     s.add_parser("media").set_defaults(f=cmd_media)
     x = s.add_parser("fill-articles"); x.add_argument("--dry-run", action="store_true"); x.set_defaults(f=cmd_fill_articles)
     x = s.add_parser("import-web"); x.add_argument("file"); x.set_defaults(f=cmd_import)
+    x = s.add_parser("rescore-candidates"); x.add_argument("--grades", default="B,C")
+    x.add_argument("--short-only", action="store_true"); x.add_argument("--ids-only", action="store_true")
+    x.set_defaults(f=cmd_rescore_candidates)
     x = s.add_parser("pending"); x.add_argument("--limit", type=int, default=10); x.add_argument("--show", action="store_true")
     x.add_argument("--offset", type=int, default=0); x.add_argument("--ids-only", action="store_true")
     x.add_argument("--max-chars", type=int, default=6000); x.set_defaults(f=cmd_pending)

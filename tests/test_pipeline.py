@@ -236,6 +236,13 @@ _rel = _site._rel_media("01_Sources/X收藏/_raw/media/1/a.jpg", _sd, _v)
 assert _rel == "../../01_Sources/X收藏/_raw/media/1/a.jpg", _rel
 assert (_sd / _rel).resolve() == (_v / "01_Sources/X收藏/_raw/media/1/a.jpg").resolve()
 
+# scorer sees images and external links
+_it = next(i for i in normalize.all_items() if i["media"])
+_it["links"] = ["https://example.com/post"]
+_rt = normalize.as_reading_text(_it)
+assert "[图片 1]" in _rt and "[外链] https://example.com/post" in _rt, _rt[-300:]
+assert normalize._links({"urls": [{"expanded_url": "https://x.com/a/status/1"}, {"expanded_url": "https://arxiv.org/abs/1"}]}) == ["https://arxiv.org/abs/1"]
+
 # onboarding state machine: after init the next stage is moving bookmarks in, no X developer app needed
 _fresh = tmp / "fresh"
 os.environ["XBRAIN_VAULT"] = str(_fresh)
