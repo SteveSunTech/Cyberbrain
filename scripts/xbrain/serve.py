@@ -2,7 +2,8 @@
 
 Only binds 127.0.0.1 (nothing on the network can reach it). Serves the vault
 root, because the site links media by relative path (../../01_Sources/...).
-Started detached; survives the Claude session; one per vault.
+Started detached; survives the Claude session; one per vault. The port is whichever
+is free from 8080 up (other users have other servers running), remembered in .xbrain/serve.json.
 """
 from __future__ import annotations
 
@@ -35,10 +36,15 @@ def _alive(port: int, root: Path) -> str:
 
 def ensure(root: Path | None = None, port: int | None = None) -> dict:
     root = root or vault_root()
+    from .config import read_json, write_json
+    saved = meta_dir(root) / "serve.json"
+    last = (read_json(saved, {}) or {}).get("port")
     port = port or int(os.environ.get("XBRAIN_PORT") or 8080)
-    for p in range(port, port + 10):
+    # Any free port works (other users run other servers); prefer the one used last so links stay the same.
+    for p in ([last] if last and not os.environ.get("XBRAIN_PORT") else []) + list(range(port, port + 20)):
         state = _alive(p, root)
         if state == "ours":
+            write_json(saved, {"port": p})
             return {"url": url(p), "started": False}
         if state == "other":
             continue
@@ -49,6 +55,7 @@ def ensure(root: Path | None = None, port: int | None = None) -> dict:
         for _ in range(20):
             time.sleep(0.2)
             if _alive(p, root) == "ours":
+                write_json(saved, {"port": p})
                 return {"url": url(p), "started": True, "pid": proc.pid}
         return {"url": url(p), "started": True, "warning": "服务器启动了但还没响应"}
-    return {"error": f"{port}–{port + 9} 端口都被占用了"}
+    return {"error": f"{port}–{port + 19} 端口都被占用了"}
