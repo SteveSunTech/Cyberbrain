@@ -216,6 +216,61 @@ def cmd_import_capture(a):
     print(json.dumps({"file": str(dst.relative_to(root)), **r}, ensure_ascii=False))
 
 
+def cmd_thread_candidates(a):
+    """[[status_id, username], ...] for bookmarks whose thread is missing (for capture_threads.js)."""
+    root = vault_root()
+    out = []
+    for it in normalize.all_items(root):
+        j = brain.get_judgment(it["id"], root) or {}
+        if "推文串缺失" in _rescore_reason(it, j):
+            sid = it["url"].rsplit("/", 1)[-1]
+            out.append([sid, it["author"]["username"] or "i"])
+    print(json.dumps(out, ensure_ascii=False))
+
+
+def cmd_import_threads(a):
+    from .webimport import import_threads
+    from .sync import refetch_media
+    root = vault_root()
+    if a.file:
+        src = Path(a.file).expanduser()
+    else:
+        cands = sorted(Path("~/Downloads").expanduser().glob("cyberbrain-threads-*.json"),
+                       key=lambda p: p.stat().st_mtime)
+        if not cands:
+            print("Downloads 里没有 cyberbrain-threads-*.json")
+            sys.exit(1)
+        src = cands[-1]
+    dst = layer("inbox", root) / src.name
+    if src.resolve() != dst.resolve():
+        shutil.move(str(src), dst)
+    r = import_threads(dst, root)
+    r["media_downloaded_for"] = refetch_media() if r["new_media"] and not a.no_media else 0
+    brain.append_log("import-threads", f"{dst.name} filled={r['filled']} new_media={r['new_media']}")
+    print(json.dumps(r, ensure_ascii=False))
+
+
+def cmd_serve(a):
+    from . import serve
+    print(json.dumps(serve.ensure(port=a.port), ensure_ascii=False))
+
+
+def cmd_check(a):
+    from . import check
+    r = check.run()
+    if a.json:
+        print(json.dumps(r, ensure_ascii=False, indent=1))
+    else:
+        print(f"检查 {r['items']} 条收藏（已评 {r['judged']}）：" + ("全部通过" if r["ok"] else f"{len(r['errors'])} 个错误"))
+        for e in r["errors"]:
+            print(f"  ✗ [{e['check']}] {e['detail']}")
+        for w in r["warnings"]:
+            print(f"  ! [{w['check']}] {w['detail']}")
+        if r["golden"]["total"]:
+            print(f"  评分基准集：{r['golden']['pass']}/{r['golden']['total']} 通过")
+    sys.exit(0 if r["ok"] else 1)
+
+
 def cmd_autosync(a):
     from . import autosync
     s = autosync.load_settings()
@@ -490,6 +545,11 @@ def main(argv=None):
     s.add_parser("media").set_defaults(f=cmd_media)
     x = s.add_parser("fill-articles"); x.add_argument("--dry-run", action="store_true"); x.set_defaults(f=cmd_fill_articles)
     x = s.add_parser("import-web"); x.add_argument("file"); x.set_defaults(f=cmd_import)
+    x = s.add_parser("serve"); x.add_argument("--port", type=int); x.set_defaults(f=cmd_serve)
+    x = s.add_parser("check"); x.add_argument("--json", action="store_true"); x.set_defaults(f=cmd_check)
+    x = s.add_parser("thread-candidates"); x.set_defaults(f=cmd_thread_candidates)
+    x = s.add_parser("import-threads"); x.add_argument("file", nargs="?"); x.add_argument("--no-media", action="store_true")
+    x.set_defaults(f=cmd_import_threads)
     x = s.add_parser("rescore-candidates"); x.add_argument("--grades", default="B,C")
     x.add_argument("--short-only", action="store_true"); x.add_argument("--ids-only", action="store_true")
     x.set_defaults(f=cmd_rescore_candidates)

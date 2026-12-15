@@ -246,6 +246,49 @@ assert normalize._links({"urls": [{"expanded_url": "https://x.com/a/status/1"}, 
 assert normalize._links({"legacy": {"entities": {"urls": [{"expanded_url": "https://a.dev/x"}]}},
                          "core": {"user_results": {"result": {"profile_bio": {"entities": {"url": {"urls": [{"expanded_url": "https://linktr.ee/me"}]}}}}}}}) == ["https://a.dev/x"]
 
+# thread backfill from capture_threads.js
+def _gt(i, txt, uid="77", reply_to="77", conv="9901", media=None):
+    leg = {"full_text": txt, "created_at": "Wed Jan 07 10:00:00 +0000 2026", "user_id_str": uid,
+           "conversation_id_str": conv, "in_reply_to_user_id_str": reply_to}
+    if media:
+        leg["extended_entities"] = {"media": [{"media_key": media, "type": "photo", "media_url_https": "https://example.invalid/t.jpg"}]}
+    return {"rest_id": i, "legacy": leg}
+_cap = {"9901": [_gt("9901", "captured", reply_to=None), _gt("9905", "part 2: method one", media="3_77"),
+                 _gt("9906", "part 3: method two"), _gt("9907", "someone else reply", uid="88"),
+                 _gt("9908", "author answers a fan", reply_to="88")]}
+(tmp / "cyberbrain-threads-t.json").write_text(json.dumps(_cap))
+cli.main(["import-threads", str(tmp / "cyberbrain-threads-t.json"), "--no-media"])
+_n = normalize.normalize("9901")
+assert _n["thread"] == ["part 2: method one", "part 3: method two"], _n["thread"]
+assert any(m["remote"] == "https://example.invalid/t.jpg" for m in _n["media"])
+assert "[线程 2] part 2: method one" in normalize.as_reading_text(_n)
+
+# vault health check + golden set
+from xbrain import check as _check
+cli.main(["build"])
+_r = _check.run()
+assert _r["ok"], _r["errors"]
+_gid = next(iter(_r and [p.stem for p in (brain.meta_dir() / "judgments").glob("*.json")]))
+(brain.meta_dir() / "eval").mkdir(exist_ok=True)
+(brain.meta_dir() / "eval" / "golden.json").write_text(json.dumps([{"id": _gid, "min": "S", "max": "S", "why": "test"}]))
+_g = brain.get_judgment(_gid)
+_r = _check.run()
+assert (_g["grade"] == "S") == _r["ok"], _r
+(brain.meta_dir() / "eval" / "golden.json").unlink()
+_j = json.loads(brain.judgment_path(_gid).read_text()); _j["grade"] = "C" if _j["grade"] != "C" else "S"
+brain.judgment_path(_gid).write_text(json.dumps(_j))
+assert any(e["check"] == "grade" for e in _check.run()["errors"])
+brain.set_judgment(_gid, {k: v for k, v in _j.items() if k in ("title", "summary", "topic", "learn_type", "scores", "comments", "toxic", "outdated", "adult", "concepts")})
+
+# local site server: http://localhost:<port>/03_Output/site/ serves the built site with media paths intact
+from xbrain import serve as _serve
+import signal as _sig, urllib.request as _ur
+_s = _serve.ensure(port=18765)
+assert _s.get("pid") and _s["url"].endswith("/03_Output/site/"), _s
+assert "赛博大脑" in _ur.urlopen(_s["url"].replace("localhost", "127.0.0.1"), timeout=3).read().decode()
+assert _serve.ensure(port=18765)["started"] is False  # reuses the running one
+os.kill(_s["pid"], _sig.SIGTERM)
+
 # onboarding state machine: after init the next stage is moving bookmarks in, no X developer app needed
 _fresh = tmp / "fresh"
 os.environ["XBRAIN_VAULT"] = str(_fresh)

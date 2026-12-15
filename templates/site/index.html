@@ -45,7 +45,9 @@ h1 em{font-style:normal;color:var(--accent)}
 .search input{width:100%;border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:12px;padding:10px 14px 10px 38px;font:inherit;font-size:15px;transition:border-color .2s,box-shadow .2s}
 .search input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 4px var(--accent-soft)}
 .search svg{position:absolute;left:13px;top:50%;transform:translateY(-50%);color:var(--muted)}
-.search kbd{position:absolute;right:12px;top:50%;transform:translateY(-50%);font:12px var(--font);color:var(--muted);border:1px solid var(--line);border-radius:6px;padding:0 6px}
+.search kbd{position:absolute;right:12px;top:50%;transform:translateY(-50%);font:12px var(--font);color:var(--muted);border:1px solid var(--line);border-radius:6px;padding:0 6px;pointer-events:none}
+.search input:focus+kbd,.search input:not(:placeholder-shown)+kbd{display:none}
+.search input::-webkit-search-cancel-button{cursor:pointer}
 .seg{display:inline-flex;background:var(--surface-2);border-radius:12px;padding:3px;gap:2px}
 .seg button{border:0;background:none;border-radius:9px;padding:7px 12px;font-size:14px;cursor:pointer;color:var(--ink-2);white-space:nowrap;transition:background .2s var(--ease),color .2s}
 .seg button[aria-pressed=true]{background:var(--surface);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.08);font-weight:600}
@@ -427,7 +429,7 @@ document.addEventListener('keydown', e => {
 });
 function syncInputs(){ $('#q').value = $('#q2').value = st.q; $('#unread').checked = st.unread; $('#adult').checked = st.adult; $('#outdated').checked = st.outdated; }
 let qt; const onQ = e => { st.q = e.target.value; ($('#q')===e.target ? $('#q2') : $('#q')).value = st.q; clearTimeout(qt); qt = setTimeout(()=>render(), 120); };
-$('#q').addEventListener('input', onQ); $('#q2').addEventListener('input', onQ);
+for (const el of ['#q','#q2']) for (const ev of ['input','search']) $(el).addEventListener(ev, onQ);
 for (const k of ['unread','adult','outdated']) $('#'+k).addEventListener('change', e => { st[k] = e.target.checked; render(); });
 $('#expand').addEventListener('click', () => { const o = $('#panel').classList.toggle('open'); $('#expand').setAttribute('aria-expanded', o); $('#expand').textContent = o ? '收起 ▴' : '更多筛选：学什么、作者、选项 ▾'; });
 $('#totop').addEventListener('click', () => window.scrollTo({top:0}));

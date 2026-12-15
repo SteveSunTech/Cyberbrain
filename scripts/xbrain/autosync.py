@@ -86,7 +86,7 @@ def _spawn_worker(root: Path, cli_path: str, args):
 
 def report_instruction(rec: dict) -> str:
     return ("Cyberbrain 后台任务刚跑完。请以赛博大脑-X收藏管家的口吻，把下面这份运行报告完整、分条地告诉用户"
-            "（不要只说一句），让他知道后台都做了什么；有问题的地方给出修法。最后加一句："
+            "（不要只说一句），让他知道后台都做了什么；有问题的地方给出修法。报告里有学习站链接的话，原样给出，让用户点开就能看。最后加一句："
             "想关掉自动同步就说「取消自动同步」，不想要周刊就说「取消周刊」。\n\n" + rec.get("report", ""))
 
 
@@ -301,7 +301,13 @@ def build_report(root: Path, rec: dict) -> str:
         touched = sorted(p.stem for p in wiki.rglob("*.md") if p.stat().st_mtime >= start_ts)
         if touched:
             lines.append(f"- 知识库：更新了 {len(touched)} 个 wiki 页：" + "、".join(touched[:8]) + ("……" if len(touched) > 8 else ""))
-        lines.append("- 学习站：已更新")
+        lines.append("- 学习站：已更新" + (f"，点开看：{rec['site_url']}" if rec.get("site_url") else ""))
+        c = rec.get("check")
+        if c:
+            if c["ok"]:
+                lines.append("- 自检：全部通过" + (f"（提醒：{c['warnings'][0]}）" if c.get("warnings") else ""))
+            else:
+                lines.append(f"- 自检：发现 {len(c['errors'])} 个问题：" + "；".join(c["errors"][:3]))
         b = rec.get("backup")
         if b:
             lines.append("- 备份：" + ("已推送到 GitHub" if b.get("pushed") else "已提交到本地，推送失败" if b.get("committed") else "没有新改动" if not b.get("error") else f"出错：{b['error']}"))
@@ -341,6 +347,12 @@ def worker(do_sync=True, do_weekly=False):
                 rec["processed"], rec["pending"] = pending - after, after
         if do_weekly:
             rec.update(generate_weekly(root))
+        if do_sync:
+            from . import check, serve
+            c = check.run(root)
+            rec["check"] = {"ok": c["ok"], "errors": [e["detail"] for e in c["errors"]][:5],
+                            "warnings": [w["detail"] for w in c["warnings"]][:5]}
+            rec["site_url"] = serve.ensure(root).get("url")
         if do_sync or do_weekly:
             from .backup import backup_if_enabled
             rec["backup"] = backup_if_enabled(root, f"autosync new={rec.get('new', 0)}"

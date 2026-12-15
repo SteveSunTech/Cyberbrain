@@ -119,3 +119,74 @@ def import_file(path, root=None, overwrite_api=False, limit=None):
             order.append(pid)
     save_state(state, root)
     return {"added": len(added), "enriched": len(enriched)}
+
+
+def _thread_parts(focal_id, results):
+    """From a TweetDetail capture, keep the focal author's own replies in the same conversation."""
+    parsed = []
+    for r in results:
+        t = _gql_result(r)
+        leg = t.get("legacy") or {}
+        b = _from_gql(r)
+        parsed.append((b, leg))
+    focal = next(((b, leg) for b, leg in parsed if b["post"]["id"] == focal_id), None)
+    if not focal:
+        return None, []
+    fb, fleg = focal
+    uid = fleg.get("user_id_str")
+    conv = fleg.get("conversation_id_str") or focal_id
+    parts = []
+    for b, leg in parsed:
+        pid = b["post"]["id"]
+        if pid == focal_id or leg.get("user_id_str") != uid:
+            continue
+        if (leg.get("conversation_id_str") or "") != conv:
+            continue
+        if leg.get("in_reply_to_user_id_str") not in (None, uid):
+            continue
+        if int(pid) < int(focal_id):
+            continue
+        parts.append(b)
+    parts.sort(key=lambda b: int(b["post"]["id"]))
+    return fb, parts
+
+
+def import_threads(path, root):
+    """Fill bundle["thread"] (and thread images) from capture_threads.js output."""
+    from .config import read_json
+    from .sync import existing_ids
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    rt_owner = None
+    filled, empty, missing, new_media = [], [], [], 0
+    for focal_id, results in data.items():
+        bp = bundle_path(focal_id, root)
+        if not bp.exists():
+            if rt_owner is None:  # retweets: the capture is keyed by the original's id
+                rt_owner = {}
+                for pid in existing_ids(root):
+                    b = read_json(bundle_path(pid, root)) or {}
+                    for r in b.get("referenced", []):
+                        if r.get("type") == "retweeted":
+                            rt_owner[r["post"]["id"]] = pid
+            if focal_id not in rt_owner:
+                missing.append(focal_id)
+                continue
+            bp = bundle_path(rt_owner[focal_id], root)
+        b = json.loads(bp.read_text(encoding="utf-8"))
+        _, parts = _thread_parts(focal_id, results)
+        if not parts:
+            empty.append(focal_id)
+            continue
+        b["thread"] = [dict(p["post"], media=p["media"]) for p in parts]
+        keys = {m.get("media_key") for m in b.get("media", [])}
+        for p in parts:
+            for m in p["media"]:
+                if m.get("media_key") not in keys:
+                    b.setdefault("media", []).append(dict(m, from_thread=p["post"]["id"]))
+                    keys.add(m.get("media_key"))
+                    new_media += 1
+        b["thread_filled_at"] = _now()
+        write_json(bp, b)
+        filled.append(focal_id)
+    return {"filled": len(filled), "no_thread": empty, "not_in_vault": missing,
+            "new_media": new_media, "ids": filled}
