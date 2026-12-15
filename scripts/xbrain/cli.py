@@ -262,6 +262,8 @@ def cmd_weekly(a):
     s = autosync.load_settings()
     if a.action in ("on", "off"):
         s["weekly"] = a.action == "on"
+        if s["weekly"] and not s.get("weekly_since"):
+            s["weekly_since"] = autosync._local_now(vault_root()).date().isoformat()
         s.setdefault("vault", str(vault_root()))
         autosync.save_settings(s)
     sat, fri, issue = autosync.weekly_window(autosync._local_now(vault_root()))

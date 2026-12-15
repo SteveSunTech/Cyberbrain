@@ -114,7 +114,7 @@ def run_hook(cli_path: str) -> str:
         args = []
         if s["enabled"] and _age_h(last.get("started_at", "")) >= s["min_hours"]:
             args.append("--sync")
-        if s.get("weekly") and weekly_due(root):
+        if s.get("weekly") and weekly_due(root, s):
             args.append("--weekly")
         if args:
             _spawn_worker(root, cli_path, args)
@@ -171,9 +171,15 @@ def weekly_path(root: Path, issue: str) -> Path:
     return layer("outputs", root) / "03_周刊" / f"{issue}.html"
 
 
-def weekly_due(root: Path) -> bool:
-    _, _, issue = weekly_window(_local_now(root))
-    return not weekly_path(root, issue).exists()
+def weekly_due(root: Path, settings: dict = None) -> bool:
+    """Due when the latest Sat..Fri window ended after weekly was switched on and no issue
+    of that number exists yet (any file or folder named like it, so hand-made issues count)."""
+    _, fri, issue = weekly_window(_local_now(root))
+    since = (settings or load_settings()).get("weekly_since")
+    if since and fri.isoformat() < since:
+        return False
+    d = weekly_path(root, issue).parent
+    return not (d.exists() and any(p.name.startswith(issue) for p in d.iterdir()))
 
 
 def generate_weekly(root: Path) -> dict:
