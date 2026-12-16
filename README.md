@@ -1,66 +1,508 @@
-# Cyberbrain · X 收藏第二大脑
+<div align="center">
 
-把 X 收藏变成 Obsidian 第二大脑，再从里面产出内容。一个 Claude 插件 + 一个只用 Python 标准库的命令行工具。
+<img src="assets/x-butler.svg" width="120" alt="赛博大脑-X收藏管家">
 
+# Cyberbrain · 赛博大脑
+
+## 把你的 X 收藏，变成会自己长大的第二大脑
+
+**一个 Claude Code 插件。装好后，管家「赛博大脑-X收藏管家」带你把 X 上的全部收藏搬进本地 Obsidian 知识库，逐条打分分类，写成互相链接的 wiki，生成一个能筛能搜的学习站，再从里面帮你写小红书、LinkedIn、X 的内容。**
+
+![version](https://img.shields.io/badge/version-0.6.1-blue?style=flat-square)
+![Claude Code plugin](https://img.shields.io/badge/Claude%20Code-plugin-blueviolet?style=flat-square)
+![Python](https://img.shields.io/badge/Python-3.9%2B%20%C2%B7%20%E5%8F%AA%E7%94%A8%E6%A0%87%E5%87%86%E5%BA%93-green?style=flat-square)
+![macOS](https://img.shields.io/badge/%E5%B7%B2%E6%B5%8B%E8%AF%95-macOS-lightgrey?style=flat-square)
+[![tests](https://img.shields.io/github/actions/workflow/status/SteveSunTech/Cyberbrain/tests.yml?branch=main&label=tests&style=flat-square)](https://github.com/SteveSunTech/Cyberbrain/actions/workflows/tests.yml)
+
+```text
+/plugin marketplace add SteveSunTech/Cyberbrain
+/plugin install cyberbrain@cyberbrain
 ```
-X 收藏 ──sync──▶ 01_Sources/X收藏/_raw（原样存档，永不改）
-手动资料 ─────▶ 00_Inbox ──整理──▶ 01_Sources/手动收藏
-                    │ xbrain-score（评分分类）+ build
-                    ▼
-               01_Sources/X收藏/<年-月>/（每条收藏一篇笔记，自动生成）
-                    │ xbrain-ingest（Karpathy 式维护 wiki，改旧不新建）
-                    ▼
-               02_Wiki（topics / concepts / methods / entities / projects / decisions / assets）
-                    │ xbrain-post / xbrain-weekly / build
-                    ▼
-               03_Output（选题库 → 内容母版 → 平台发布 → 运营复盘，周刊，学习站）
-               04_System（index、log、写作风格）· 根目录 AGENTS.md / AI-START.md / SOURCE_OF_TRUTH.md
+
+装完重启 Claude Code，随便说一句话，管家会主动开场。
+
+</div>
+
+---
+
+## 30 秒看懂
+
+| 你现在的样子 | 装上之后 |
+| --- | --- |
+| X 上收藏了几百上千条，再也没打开过 | 全部搬进你电脑上的知识库，一条不漏 |
+| 不知道哪些是干货、哪些是流量垃圾 | 每条按 100 分制打分，分成 S / A / B / C 四级，附一句话结论 |
+| 收藏之间没有联系，用的时候想不起来 | 好内容提炼成 wiki，按主题和概念互相链接，Obsidian 里能看关系图 |
+| 想翻收藏只能在 X 里一直往下划 | 一个本地学习站，按评级、主题、发帖时间、学什么、作者筛选，全文搜索 |
+| 每次新收藏都得手动整理 | 打开 Claude 时后台自动同步、打分、入库，两次至少隔 6 小时 |
+| 想做内容但不知道写什么 | 从你的收藏里挑选题，写成小红书 / LinkedIn / X 稿子，附逐条发布说明 |
+
+一句话：**收藏、整理、出稿，一手包办。** 所有数据都在你自己的电脑上。
+
+---
+
+## 目录
+
+- [它是怎么工作的](#它是怎么工作的)
+- [开始之前：你需要准备什么](#开始之前你需要准备什么)
+- [安装：三步](#安装三步)
+- [第一次使用：管家带你走 7 步](#第一次使用管家带你走-7-步)
+- [日常怎么用](#日常怎么用)
+- [功能详解](#功能详解)
+- [你的知识库长什么样](#你的知识库长什么样五层目录)
+- [花多少钱](#花多少钱)
+- [隐私与安全](#隐私与安全)
+- [已知限制](#已知限制)
+- [常见问题](#常见问题)
+- [命令参考（给想自己动手的人）](#命令参考给想自己动手的人)
+- [测试](#测试)
+- [学习笔记：这个插件里的 agentic AI 概念](#学习笔记这个插件里的-agentic-ai-概念)
+
+---
+
+## 它是怎么工作的
+
+```mermaid
+flowchart LR
+    x["X 收藏页<br/>(你登录着的 Chrome)"] -->|浏览器脚本翻完收藏页| raw
+    api["X 官方接口<br/>(增量同步)"] -->|sync| raw
+    inbox["00_Inbox<br/>手动丢进来的资料"] --> manual["01_Sources/手动收藏"]
+
+    raw["01_Sources/X收藏/_raw<br/>原样存档，永不修改"] --> score["打分分类<br/>ChainEpic 100 分制"]
+    score --> notes["01_Sources/X收藏/年-月<br/>每条收藏一篇笔记"]
+    notes --> wiki["02_Wiki<br/>主题 / 概念 / 方法…互相链接"]
+
+    notes --> site["学习站<br/>localhost:8080"]
+    wiki --> out["03_Output<br/>选题库 · 平台稿 · 周刊"]
+    notes --> out
 ```
 
-## 安装（每一步都由你决定）
+分工很简单：
 
-1. 代码在 `~/projects/Cyberbrain`（本仓库），库在 `~/Documents/Cyberbrain`。
-2. Claude Code 里：`/plugin marketplace add SteveSunTech/Cyberbrain`（或本地 `~/projects/Cyberbrain`），再 `/plugin install cyberbrain@cyberbrain`。只想试一下就用 `claude --plugin-dir ~/projects/Cyberbrain` 临时加载。
-3. 可选：装 Obsidian 官方技能 `/plugin marketplace add obsidianmd/obsidian-skills`，`/plugin install obsidian@obsidian-skills`，让 Claude 写出更地道的 Obsidian 语法（callout、Bases 视图）。
-4. 对 Claude 说"开始"或 `/xbrain`，它会检查状态，第一次使用会带你走初始化。
+- **代码做确定的事**：同步、存原文、下载图片视频、算总分和等级、查重名、生成笔记和网站。这部分是 `scripts/` 下的 Python 命令行工具 `xbrain`，只用 Python 标准库，不用装任何依赖。
+- **Claude 做需要判断的事**：读每条收藏打分、分主题、写 wiki、写稿子。
+- **管家负责带你**：什么时候该做什么，它会说清楚，只在需要你点头的地方停下来问你。
 
-需要：Python 3.10+（macOS 自带的 python3 即可），一个 X 开发者 App（OAuth 2.0 Native App，回调 `http://127.0.0.1:8765/callback`，按量计费）。
+---
 
-## 命令
+## 开始之前：你需要准备什么
+
+按顺序对一遍，带 ✅ 的是必需的。
+
+| | 需要什么 | 为什么 | 怎么拿到 |
+| --- | --- | --- | --- |
+| ✅ | **一台 Mac** | 目前只在 macOS 上测试过。打开网页、打开 Obsidian 用的是 macOS 的 `open` 命令 | — |
+| ✅ | **Claude Code**（需要 Claude 付费订阅，Pro 或 Max） | 插件跑在 Claude Code 里，打分、写 wiki、写稿都靠 Claude | [claude.com/claude-code](https://claude.com/claude-code) |
+| ✅ | **Python 3.9 或更高** | 命令行工具 `xbrain` 用 Python 写的 | macOS 自带的 `python3` 就行。没有的话在终端跑 `xcode-select --install` |
+| ✅ | **Chrome + Claude in Chrome 扩展**，并在 Chrome 里登录着 X | 第一次搬收藏时，管家在你的 X 收藏页里自动往下翻，把所有收藏存下来 | [Chrome 应用商店](https://chromewebstore.google.com/detail/fcoeoabgfenejglbffodgkkbkcdhcgfn)，装好后点右上角拼图图标里的 Claude，用同一个账号登录 |
+| ✅ | **至少 5 GB 空闲硬盘** | 图片和视频都下载到本地。估算每 1000 条收藏约 5.5 GB（视频默认中等清晰度） | — |
+| 推荐 | **Obsidian** | 用来看知识库和关系图。不装也行，学习站能看全部内容 | [obsidian.md](https://obsidian.md) |
+| 自动同步才需要 | **你自己的 X 开发者 App（Client ID）**，开通按量计费 | 以后的新收藏走 X 官方接口同步。每个人都要用自己的 App 和自己的余额 | [developer.x.com](https://developer.x.com)，管家会一步步带你建，见[第 6 步](#第-6-步--自动任务67) |
+| 自动整理才需要 | **终端里的 `claude` 登录一次** | 后台自动打分用的是终端里的 `claude` 命令，它和 Claude 桌面 app 是分开登录的 | 打开终端，运行 `claude auth login` |
+| 可选 | **GitHub 账号 + `gh` 命令行** | 把知识库的文字部分备份到你自己的 GitHub 私有仓库 | [cli.github.com](https://cli.github.com) |
+
+> **关于 X 官方接口的一个坑**：X 的收藏接口拿不全你的收藏。X 文档说最多返回最近 800 条，我们实测只返回了 98 条就不再翻页（收藏总数实际有 2700 多条）。所以**第一次搬全部收藏用的是浏览器**，在你登录着的收藏页里自动往下翻，能拿到全部；官方接口只用来做之后的增量同步。
+
+---
+
+## 安装：三步
+
+### 第 1 步：在 Claude Code 里添加插件市场
+
+打开 Claude Code（终端里运行 `claude`，或者用 Claude 桌面 app 的 Code 页），输入：
+
+```text
+/plugin marketplace add SteveSunTech/Cyberbrain
+```
+
+这一步是告诉 Claude Code 去 GitHub 上的 `SteveSunTech/Cyberbrain` 仓库找插件。仓库需要是公开的，或者你的 GitHub 账号有这个仓库的访问权限。
+
+### 第 2 步：安装插件
+
+```text
+/plugin install cyberbrain@cyberbrain
+```
+
+`cyberbrain@cyberbrain` 的意思是：从名叫 `cyberbrain` 的市场里装名叫 `cyberbrain` 的插件。
+
+### 第 3 步：重启 Claude Code，说一句话
+
+关掉再打开 Claude Code。插件启动时会检查你有没有做过首次引导，没做过的话，你随便说一句话（比如「你好」），管家就会主动开场。
+
+也可以随时手动唤起：
+
+```text
+/cyberbrain:start
+```
+
+或者直接说「开始设置 Cyberbrain」。
+
+<details>
+<summary>可选：只想临时试一下，不想正式安装</summary>
+
+先把仓库克隆到本地，再用 `--plugin-dir` 临时加载，关掉 Claude 就没了：
+
+```sh
+git clone https://github.com/SteveSunTech/Cyberbrain.git ~/projects/Cyberbrain
+claude --plugin-dir ~/projects/Cyberbrain
+```
+
+</details>
+
+<details>
+<summary>可选：装 Obsidian 官方技能，让 Claude 写出更地道的 Obsidian 语法</summary>
+
+```text
+/plugin marketplace add obsidianmd/obsidian-skills
+/plugin install obsidian@obsidian-skills
+```
+
+</details>
+
+<details>
+<summary>以后怎么更新插件</summary>
+
+```text
+/plugin marketplace update cyberbrain
+```
+
+然后重启 Claude Code。你的知识库和设置不受影响，它们不在插件目录里。
+
+</details>
+
+---
+
+## 第一次使用：管家带你走 7 步
+
+整个引导大约 15 分钟（后台整理还会再跑一阵，收藏越多越久）。管家每条消息第一行都有进度条，比如 `▓▓░░░░░ 2/7 · 搬收藏`。
+
+**整个过程只有三处要你做选择**：要不要自动同步、要不要每周五出周刊、要不要现在写一篇内容。库放哪、视频清晰度、评分标准、主题分类都用默认值，事后告诉你。中途关掉 Claude 也没关系，进度记着，下次打开从断点接着走。
+
+| 步骤 | 做什么 | 你要做的事 | 大约多久 |
+| --- | --- | --- | --- |
+| **0 · 欢迎** | 管家介绍做完能得到什么 | 点「开始吧」，或「稍后再说」/「不用再提醒我」 | — |
+| **1 · 准备** | 检查 Python、硬盘、`claude` 命令；在 `~/Documents/Cyberbrain` 建库；在 Chrome 里打开你的 X 收藏页 | Chrome 里没登录 X 的话，自己登录一下（管家不碰密码） | 1 分钟 |
+| **2 · 搬收藏** | 在你的收藏页里自动往下翻，把所有收藏存下来，导入知识库；图片视频在后台下载 | 别关那个标签页 | 2–5 分钟 |
+| **3 · 整理** | 逐条读收藏（包括图片里的文字、引用的原帖），打分、分主题。先评 10 条给你看打分方式，再并行评剩下的。累计到约 200 条时先把学习站发给你逛 | 觉得太严或太松，直接说 | 几百条十几分钟，几千条一两个小时 |
+| **4 · 建知识库** | 把 S、A、B 级里的判断、方法、案例写成互相链接的 wiki | 不用做什么 | 看收藏量 |
+| **5 · 看成果** | 打开学习站和 Obsidian，三句话带你看怎么用 | 逛一逛 | — |
+| **6 · 自动任务** | 问你要不要自动同步、要不要每周五出周刊。选「要」的话带你建 X 开发者 App、授权 | 做两个选择；自动同步要你自己登录 X 开发者后台、自己充值 | 约 5 分钟 |
+| **7 · 写第一篇** | 介绍写内容的功能，问你要不要现在试一篇 | 选「现在试一篇」或「以后再说」 | — |
+
+### 第 6 步 · 自动任务（6/7）
+
+这是唯一需要你多动手的一步，所以单独写清楚。选了「要，开启自动同步」后，管家会带你做：
+
+1. **建 X 开发者 App**（只做一次）
+   1. 打开 [developer.x.com](https://developer.x.com)，用你的 X 账号登录。
+   2. 新建一个 **Project**，再在 Project 下面建一个 **App**。App 一定要挂在 Project 下面，否则接口会返回 403 `client-not-enrolled`。
+   3. 在 App 的 **User authentication settings** 里：
+      - 类型选 **Native App**
+      - 开启 **OAuth 2.0**
+      - 回调地址（Callback URI）填 `http://127.0.0.1:8765/callback`
+      - 权限选 **Read**
+   4. 计费选 **Pay Per Use**（按量计费），充值你自己点，建议先充 $5。
+   5. 把 App 的 **Client ID** 给管家，它会存进你库里的配置。
+2. **授权**：管家运行 `xbrain x-login`，浏览器弹出 X 的授权页，你点「授权」。申请的权限只有读推文、读用户信息、读收藏（`tweet.read users.read bookmark.read offline.access`），不能发推、不能删东西。
+3. **补长文正文**：浏览器搬来的 X 长文章（Article）只有标题和摘要。管家先报价，几毛钱的话直接用接口补全正文，超过 $2 会先问你。
+4. **开启**，并检查终端里的 `claude` 有没有登录。没登录的话，打开终端运行一次 `claude auth login`，否则后台只能拉收藏，没法自动打分。
+5. **顺带问备份**：如果你装了 `gh` 并登录了 GitHub，管家会问要不要把库备份到你的 GitHub 私有仓库（只传文字，不传图片视频）。
+
+任何一步卡住（没有开发者账号、不想充值、授权失败），都可以先不开。以后说「开启自动同步」就能回来。
+
+> **想先试试，不碰你正在用的库？** 如果你已经克隆了仓库，可以跑：
+> ```sh
+> sh ~/projects/Cyberbrain/scripts/try-onboarding.sh 100
+> ```
+> 它用独立的测试库（`~/Documents/Cyberbrain-test`）和独立的配置（`~/.cyberbrain-test`），只导入最新 100 条，不碰你的正式库和 X 登录。测完删掉这两个文件夹即可：`rm -rf ~/Documents/Cyberbrain-test ~/.cyberbrain-test`。
+
+---
+
+## 日常怎么用
+
+引导做完后，每次打开 Claude Code，管家会先跟你打个招呼，说上次同步是什么时候、新进了几条、有没有待整理的。然后你直接用中文说就行：
+
+| 你说 | 管家做什么 |
+| --- | --- |
+| 「打开学习站」 | 启动本地网页服务，给你一个能点的链接，比如 `http://localhost:8080/03_Output/site/` |
+| 「同步收藏」 | 马上同步一次新收藏，打分、入库、更新学习站 |
+| 「我收藏里关于 AI Agent 最值得看的 5 条」 | 从知识库里找，按评分给你 |
+| 「帮我写一篇小红书」/「写一个 X 推文串」 | 带你走 4 步：选平台 → 选题 → 写稿 → 定稿和发布说明 |
+| 「把这条写成 LinkedIn」 | 跳过选题，直接用你指定的收藏写 |
+| 「用这周的收藏出一期周刊」 | 马上做一期周刊网页 |
+| 「这条评分不对，应该是 A 级」 | 按你的理由重评，并把它记进评分基准，以后规则变了会自动核对 |
+| 「后台都做了什么」 | 复述上一次后台同步的完整报告 |
+| 「取消自动同步」/「开启自动同步」 | 关掉或打开 |
+| 「取消周刊」/「开启周刊」 | 关掉或打开每周五的周刊 |
+
+---
+
+## 功能详解
+
+### 1. 同步：一条不漏
+
+- **第一次全量**：在你登录着的 Chrome 里打开 `x.com/i/bookmarks`，注入 `scripts/browser/capture_bookmarks.js`。它只读页面本来就会加载的收藏数据，自动往下翻到底，存成一个 JSON 放到「下载」文件夹，再由 `xbrain import-capture` 导入。不需要装别的扩展，也不会点赞、发推、删除任何东西。
+- **之后增量**：用 X 官方接口，从最新的收藏往下翻，**连续遇到 30 条已经存过的才停**。这样即使你取消了最新那条收藏，也不会停错位置。
+- **按 id 去重**：同一条重复导入不会产生重复笔记，重跑没有副作用。
+- **原文永不修改**：接口返回的每一页、每条收藏的完整数据都原样存在 `01_Sources/X收藏/_raw/`。规则改了，从原始层重新生成即可。
+- **长推文、长文章、引用、作者自己的回复串**都会抓。
+- **图片和视频下载到本地**，视频默认中等清晰度。
+- 也支持导入 [twitter-web-exporter](https://github.com/prinsss/twitter-web-exporter) 导出的 JSON（`xbrain import-web <文件>`），作为备用方案。
+
+### 2. 打分：ChainEpic 100 分制
+
+方法来自 ChainEpic（@ChainEpic）的长文打分法。Claude 先读完全部内容再打分：推文正文、图片里的文字、引用的原帖、外链（能读就读）。
+
+| 维度 | 分值 | 看什么 |
+| --- | --- | --- |
+| 信息密度 | 0–20 | 干货和水分的比例 |
+| 稀缺与一手度 | 0–20 | 亲历复盘、独家数据、反直觉洞察得高分；洗稿拼凑得低分 |
+| 可复用 / 实操性 | 0–15 | 有没有具体步骤、工具、框架 |
+| 逻辑与诚实度 | 0–15 | 论证是否严谨、是否坦诚局限 |
+| 个人匹配度 | 0–30 | 对你当下的方向有多大直接价值 |
+| 毒点扣分 | 发现即扣 | AI 味 / 洗稿 -10 到 -20，情绪煽动 -10，软广引流 -15 |
+
+**总分和等级由代码算，不由模型算**：85 分以上 **S 必读**，70–84 **A 值得看**，50–69 **B 鸡肋**，50 以下 **C 可跳过**。
+
+每条还会标上：
+
+- **主题**：默认 12 个（AI 工具与工作流、AI Agent 与工程、编程与软件工程、AI 视频与设计、知识管理与收藏整理、自媒体与内容增长、副业与商业、投资与经济、求职与职场、健康与身体、生活与安全、其他）。「其他」里堆得多时，管家会自己归纳新主题加进去。
+- **学什么**：方法论、实操教程、开源/工具、案例复盘、观点讨论、提示词、资源合集、资讯/娱乐、面试题。
+- **是否过时**、**是否成人内容**（这两类在学习站默认隐藏）。
+
+### 3. Wiki：会自己长大的知识网
+
+- S、A、B 级的收藏，管家把里面的判断、方法、案例提炼进 `02_Wiki`，分成主题、概念、方法、实体、项目、决策、素材几类。
+- 写之前先查重、查重名，**改旧页面，不新建重复页面**（Karpathy 的 LLM wiki 思路）。
+- 页面之间用 `[[双链]]` 连起来，在 Obsidian 的关系图里能看到知识网。
+- 每篇笔记末尾都有一节 `## 我的笔记`，你写在那里的内容**永远不会被覆盖**。生成区被你手改过的笔记，重建时整篇跳过。
+
+### 4. 学习站：本地网页，能筛能搜
+
+- 一个单文件网页（`03_Output/site/index.html`），数据内嵌在里面，图片视频走本地路径。
+- 说「打开学习站」时，管家在本机起一个小网页服务（Python 自带的 `http.server`），地址从 `http://localhost:8080` 开始，8080 被占用就自动往后找一个空端口，下次优先用同一个。**只监听 127.0.0.1，局域网里别人访问不到。**
+- **排序**：收藏顺序 / 最爆（点赞 + 收藏 + 2×转发 + 引用）/ 评分最高 / 最新。
+- **筛选**：评级、主题、发帖时间（年、月）常驻；学什么、作者、只看未读、显示成人内容、显示已过时放在「更多筛选」。选了一个条件，其他条件的计数跟着变。
+- **搜索**：标题、结论、正文、作者，按 `/` 键聚焦搜索框。
+- **详情**：评分表和每项点评、一句话结论、全文（回复串、长文、引用）、图片视频，一键「在 X 打开」或「在 Obsidian 打开」。
+- 筛选条件会写进网址，可以收藏或分享某个筛选视图。深色模式和手机端都适配了。
+
+### 5. 自动同步：打开 Claude 就跑
+
+- 开启后，**每次打开 Claude Code，插件在后台检查一次**：距离上次同步满 6 小时就跑，不满就跳过。同一天反复打开不会重复跑。
+- 后台做的事：拉新收藏 → 下载图片视频 → 重建笔记和网站 → 用终端里的 `claude` 给新收藏打分、写进 wiki → 备份（如果开了）。
+- **不打扰你**：后台运行用的是受限模式，只能运行 `xbrain` 命令、只能改知识库里的文件，其他操作一律拒绝。跑完后会在对话里给你一份报告：新增几条、各等级几条、值得看哪几条、改了哪些 wiki 页、哪里出了问题怎么修。
+- **电脑关机或 Claude 没开的时候不会跑**。下次打开时，增量同步会把这段时间的新收藏一次补齐，不会漏。
+- 间隔可以改，比如改成 12 小时：`xbrain autosync on --min-hours 12`。
+
+### 6. 周刊：每周五一期
+
+- 开启后，**每周五晚上 6 点以后第一次打开 Claude 时**，后台从上周六到这周五进库的收藏里精选 4–6 条，S 级优先，做成一期排版好的网页周刊：本周主线、每条为什么值得读、能直接拿走的要点。
+- 存在 `03_Output/03_周刊/`，期号按 ISO 周数（比如 `2026-W51`）。
+- 也可以随时手动说「出一期周刊」。
+
+### 7. 写内容：小红书 / LinkedIn / X
+
+- 支持四种：**小红书**、**LinkedIn**、**X 推文串**、**X 长文章**（发长文章需要 X Premium）。
+- 流程 4 步：选平台 → 从选题库、最近 S/A 级收藏、最近更新的 wiki 里给你 3 个候选（也可以自己说题）→ 写稿 → 你 review 修改后定稿。
+- 交付的是**发布包**：稿子、从你收藏里挑的配图、逐条发布说明（每条推文发什么、配哪张图、按什么顺序），加上发完要做的事。
+- **用你的声音写**：语气以库里的 `04_System/写作风格.md` 为准。第一次写时管家会请你贴 2–3 条自己写过的帖子来校准。看稿时说「这句不像我」，它会记下来。
+- **管家不替你发布**，发布要你自己点。
+
+### 8. 备份：文字进 GitHub 私有仓库
+
+- `xbrain backup --setup --remote <你的私有仓库地址>` 设置一次，之后每次后台同步完自动提交并推送。
+- **只备份文字**：笔记、wiki、产出、原始 JSON。图片视频不进 git（可以从原始 JSON 重新下载），单个超过 50 MB 的文件也会自动排除。
+
+---
+
+## 你的知识库长什么样（五层目录）
+
+默认位置 `~/Documents/Cyberbrain`，用 Obsidian 打开这个文件夹就是你的库。
+
+```text
+Cyberbrain/
+├── 00_Inbox/                 收集箱：随手丢进来的链接、全文、导出文件
+├── 01_Sources/               原始资料
+│   ├── X收藏/
+│   │   ├── _raw/             原样存档，永不修改（接口响应、浏览器抓取、图片视频）
+│   │   └── 2026-12/ …        每条收藏一篇笔记，按发帖年月分文件夹，自动生成
+│   └── 手动收藏/              你自己存的资料，原样保留
+├── 02_Wiki/                  长期知识：topics / concepts / methods / entities / projects / decisions / assets
+├── 03_Output/                产出
+│   ├── 00_选题库/             从收藏里发现的选题，带状态
+│   ├── 01_内容母版/
+│   ├── 02_平台发布/           各平台的稿子和发布包
+│   ├── 03_周刊/
+│   ├── 99_运营复盘/
+│   └── site/index.html       学习站
+├── 04_System/                系统：index.md（入口和统计）、log.md（运行日志）、写作风格.md
+├── AGENTS.md                 给 AI 的工作规则（怎么做）
+├── AI-START.md               给 AI 的入口（从哪开始）
+├── SOURCE_OF_TRUTH.md        冲突时信谁
+├── CLAUDE.md                 只是引用 AGENTS.md，换 Codex 等工具也能用
+└── .xbrain/                  配置、同步状态、评分结果（不要手改）
+```
+
+在 Obsidian 里从 `04_System/index.md` 进，那里列着全部主题和统计。
+
+---
+
+## 花多少钱
+
+| 项目 | 费用 | 说明 |
+| --- | --- | --- |
+| Claude Code | 你的 Claude 订阅 | 打分、写 wiki、写稿都用你订阅里的额度。几千条收藏的首次整理会用掉不少额度 |
+| 第一次搬全部收藏 | 免费 | 走浏览器，不走 X 接口 |
+| 增量同步 | X 接口按量计费 | 管家的估算是每条新收藏约 $0.001，一个月一般不到 1 美元。以 X 开发者后台的实际扣费为准 |
+| 补长文正文 | X 接口按量计费 | 一次性的。我们自己 135 篇长文估算约 $0.7。超过 $2 管家会先问你 |
+| 作者回复串 | X 接口按量计费 | 用搜索接口抓，可以在配置里关掉（`x.fetch_threads`） |
+| 本插件 | 免费 | — |
+
+---
+
+## 隐私与安全
+
+- **数据全在你自己电脑上**：收藏、笔记、wiki、学习站、图片视频都存在 `~/Documents/Cyberbrain`。插件没有服务器，不上传你的收藏。
+- 打分和写作时，Claude 会读你的收藏内容，这部分按 Claude 的正常使用条款处理。
+- **X 授权只读**：申请的权限是 `tweet.read users.read bookmark.read offline.access`，不能发推、点赞、删除。登录凭证存在 `~/.config/xbrain/x_token.json`，文件权限是只有你能读。
+- **浏览器脚本只读**：只读收藏页本来就会加载的数据，不调用任何写接口。
+- **密码、验证码、付款信息永远你自己填**，管家不代填、不读出来。
+- **需要你点头的事**：安装软件、登录授权、开自动同步、写库以外的位置、花钱，管家都会先说清楚做什么、为什么、花多少钱，你选了才做。
+- **学习站只监听 127.0.0.1**，同一个 Wi-Fi 下的其他设备访问不到。
+- **备份只推到你自己的私有仓库**，只有文字。
+
+---
+
+## 已知限制
+
+- **只在 macOS 上测试过**。Windows 和 Linux 没测，打开网页和 Obsidian 的命令是 macOS 的。
+- **只管 X 的收藏**。微博、小红书收藏、公众号、YouTube 暂不支持；可以把链接或全文丢进 `00_Inbox/`，整理时一起归档。
+- **只写四种内容**：小红书、LinkedIn、X 推文串、X 长文章。公众号、抖音、B 站、微博、Threads 等暂不支持。
+- **不替你发布**，不定时发布，不生成视频，不 AI 画图（需要新图时会写清楚画面和文字）。
+- **X 官方接口拿不全收藏**（见上文），所以第一次必须走浏览器。
+- **X 不告诉我们「收藏时间」**，只有收藏顺序，所以学习站按**发帖时间**筛选；转推以原推的时间和作者为准。
+- **浏览器搬来的长文章只有标题和摘要**，正文要用接口补（第 6 步）。
+- **视频 Claude 看不了**，打分时只看正文和缩略图，会在点评里注明「视频未看」。
+- **后台自动打分需要终端里的 `claude` 已登录**，没登录的话后台只拉收藏，打分留到下次对话。
+- **自动同步只在打开 Claude Code 时触发**，不是系统级定时任务。
+
+---
+
+## 常见问题
+
+**装完没反应，管家没开场？**
+先确认重启过 Claude Code。然后随便说一句话，或者输入 `/cyberbrain:start`。如果之前选过「不用再提醒我」，`/cyberbrain:start` 会自动恢复提醒。
+
+**`/plugin marketplace add` 报错找不到仓库？**
+仓库需要是公开的，或者你的 GitHub 账号有访问权限。私有仓库的话，确认终端里 `git` 能拉取它（比如已经用 `gh auth login` 登录过）。
+
+**为什么不直接用 X 接口拉全部收藏？**
+X 的收藏接口只返回最近的一部分，我们实测拿了 98 条就停了。浏览器在你登录着的收藏页里往下翻，能拿到全部。
+
+**浏览器抓取到一半不涨了？**
+管家会刷新页面、重新注入再跑一次。导入按 id 去重，重复跑没有副作用。第二次还不行，就先导入已抓到的，剩下的自动同步会补上。
+
+**没有 X 开发者账号 / 不想付费，还能用吗？**
+能。第一次全量搬收藏和打分、wiki、学习站、写内容都不需要 X 接口。只是不开自动同步，以后想同步新收藏时，让管家再用浏览器搬一次就行（按 id 去重）。
+
+**授权时报 403 `client-not-enrolled`？**
+App 没挂在 Project 下面。去 X 开发者后台新建一个 Project，把 App 建在它下面。
+
+**授权页打不开 / 回调失败？**
+确认回调地址填的是 `http://127.0.0.1:8765/callback`，一个字符都不能差。授权必须在你自己的 Mac 上运行，云端或虚拟机里收不到回调。
+
+**后台报「终端里的 claude 命令没有登录」？**
+终端里的 `claude` 和 Claude 桌面 app 是分开登录的。打开终端运行 `claude auth login` 登录一次即可。
+
+**觉得打分太严或太松？**
+直接跟管家说。对某一条有意见就说「这条应该是 A 级，因为……」，它会重评，并把这条记进评分基准（`.xbrain/eval/golden.json`），以后每次检查都会核对。
+
+**我在笔记里写的东西会被覆盖吗？**
+不会。写在每篇笔记末尾 `## 我的笔记` 下面的内容永远保留。
+
+**学习站打不开 / 端口被占用？**
+说「打开学习站」，管家会从 8080 往后找一个空端口，把能点的链接给你。也可以不起服务，直接双击 `03_Output/site/index.html` 打开。
+
+**硬盘不够？**
+把视频清晰度调低：`xbrain config-set x.video_quality '"low"'`（可选 `high` / `medium` / `low`，默认 `medium`）。目前还没有「只下图片不下视频」的选项。
+
+**换电脑 / 重装了怎么办？**
+如果开了备份，在新电脑上把你的备份仓库克隆到 `~/Documents/Cyberbrain`，装好插件，重新授权 X。图片视频可以用 `xbrain media` 从原始 JSON 重新下载。
+
+**怎么彻底卸载？**
+在 Claude Code 里 `/plugin uninstall cyberbrain@cyberbrain`。知识库在 `~/Documents/Cyberbrain`，X 登录和自动同步设置在 `~/.config/xbrain/`，要不要删由你决定。
+
+---
+
+## 命令参考（给想自己动手的人）
+
+平时不用记这些，跟管家说中文就行。想自己跑的话：
+
+```sh
+cd ~/projects/Cyberbrain                       # 你克隆仓库的位置
+export XBRAIN_VAULT=~/Documents/Cyberbrain     # 指定库的位置
+alias xbrain="python3 $PWD/scripts/xbrain_cli.py"
+```
 
 | 命令 | 作用 |
 | --- | --- |
-| `xbrain init --vault <路径>` | 建四层目录、规则文件、配置 |
-| `xbrain status` | 是否初始化、已存几条、待评分几条、上次同步 |
-| `xbrain x-login --client-id <ID>` | 浏览器授权，只读书签 |
-| `xbrain sync [--full] [--limit N]` | 增量同步，连续 30 条已存才停，不漏 |
-| `xbrain import-web <file.json>` | 导入 twitter-web-exporter 导出，补 800 条以外和长文正文 |
-| `xbrain pending --show` | 列出待评分原文给 Claude 读 |
-| `xbrain judge --file batch.json` | 写入评分；总分和等级由代码算 |
-| `xbrain find / namecheck` | 写 wiki 前查重、查重名 |
-| `xbrain build` | 重建来源笔记、`04_System/index.md` 统计、学习站 |
-| `xbrain weekly-data / weekly-render` | 周刊素材、周刊渲染 |
+| `xbrain doctor` | 检查环境：Python、硬盘、`claude` 命令和登录状态 |
+| `xbrain init --vault <路径>` | 建五层目录、规则文件、配置 |
+| `xbrain status` | 是否初始化、存了几条、待评分几条、上次同步、引导进度 |
+| `xbrain x-login --client-id <ID>` | 浏览器授权 X，只读 |
+| `xbrain sync [--full] [--limit N] [--dry-run]` | 增量同步，连续 30 条已存才停 |
+| `xbrain import-capture [文件]` | 导入浏览器脚本存到「下载」里的 `cyberbrain-bookmarks-*.json` |
+| `xbrain import-web <文件>` | 导入 twitter-web-exporter 导出的 JSON |
+| `xbrain media` | 下载或补下载图片视频 |
+| `xbrain fill-articles [--dry-run]` | 用接口补全长文章正文 |
+| `xbrain pending --show` / `xbrain show <id>` | 列出待评分原文 / 看某条全文 |
+| `xbrain judge --file batch.json` | 写入评分，总分和等级由代码算 |
+| `xbrain taxonomy-add topic <名字> --area <领域>` | 加新主题 |
+| `xbrain find <词>` / `xbrain namecheck <名字>` | 写 wiki 前查重、查重名 |
+| `xbrain build` | 重建来源笔记、主题页、`04_System/index.md` 统计、学习站 |
+| `xbrain check` | 全库体检：数据错误、断链、评分基准核对 |
+| `xbrain serve [--port N]` | 启动本地网页服务，返回学习站地址 |
+| `xbrain weekly-data` / `xbrain weekly-render <spec.json>` | 周刊素材 / 渲染周刊 |
+| `xbrain autosync on\|off\|status [--min-hours N]` | 自动同步开关和间隔 |
+| `xbrain weekly on\|off\|status` | 每周五周刊开关 |
+| `xbrain backup [--setup --remote <地址>]` | 备份到 git 私有仓库 |
+| `xbrain config-set <键> <JSON值>` | 改配置，比如 `x.video_quality '"low"'` |
+| `xbrain onboarding-snooze [--off]` | 停止 / 恢复首次引导提醒 |
 
-（`xbrain` = `python3 scripts/xbrain_cli.py`，库路径用环境变量 `XBRAIN_VAULT` 指定。）
+---
 
 ## 测试
 
-`python3 tests/test_pipeline.py` 用假的 X 接口跑一遍：全量同步、增量同步停在正确位置、浏览器导入、评分校验、生成笔记和网站。
-`python3 tests/make_demo.py /tmp/demo` 生成一个示例库，打开 `/tmp/demo/03_Output/site/index.html` 预览网站（数据是假的）。
-
-## 学习笔记：这个 bot 里的 agentic AI 概念
-
-- **Tools（工具）**：`xbrain` 命令都是确定性的，Claude 只负责判断（评分、分类、写 wiki、写稿）。规则：能用代码做的不交给模型，比如总分计算、文件名查重。
-- **Harness（外壳）**：技能文件 + 库里的 `AGENTS.md` / `AI-START.md` / `SOURCE_OF_TRUTH.md` 就是给模型的"工作说明书"，决定它能做什么、按什么顺序做。
-- **Loop（循环）**：同步 → 评分 → 入库 → 构建，每批 10 条，脚本报错就让模型改正重写，这是最小的 agent loop。
-- **Memory / RAG 的替代**：不是每次检索原文，而是维护一份不断更新的 wiki（Karpathy 的思路）。
-- **Evals（评估）**：下一步可以挑 30 条收藏人工打分，和模型打分对比，调评分提示词，这就是 eval。
-- **Orchestration（编排）**：首次评分时主会话把几百条切成小批，并行派出 `xbrain-scorer` 子 agent；它们不共享对话，只共享库里的文件。定时任务再把同步、评分、周刊、内容产出串起来。
-
-## 试一遍新用户引导
-
 ```sh
-sh ~/projects/Cyberbrain/scripts/try-onboarding.sh 100
+sh tests/run_all.sh
 ```
 
-它在终端里开一个 Claude，用独立的测试库（`~/Documents/Cyberbrain-test`）和独立的配置（`~/.cyberbrain-test`），只导入最新 100 条，不碰你正在用的库和 X 登录。随便说一句话，赛博大脑-X收藏管家就会开场。测完删掉这两个文件夹即可。
+- `tests/test_pipeline.py`：用假的 X 接口跑一遍全流程，不联网。覆盖全量同步、增量同步停在正确位置、浏览器导入、评分校验、生成笔记和网站。
+- `tests/test_site_ui.js`：用 Playwright 在真实浏览器里点学习站（需要 Node 和 `playwright`）。
+- GitHub Actions 每次推送都跑：macOS + Python 3.9，Ubuntu + Python 3.12。
+
+想看学习站长什么样，又不想用真数据：
+
+```sh
+python3 tests/make_demo.py /tmp/demo
+open /tmp/demo/03_Output/site/index.html
+```
+
+---
+
+## 学习笔记：这个插件里的 agentic AI 概念
+
+- **Tools（工具）**：`xbrain` 命令都是确定性的，Claude 只负责判断（评分、分类、写 wiki、写稿）。规则：能用代码做的不交给模型，比如总分计算、文件名查重。
+- **Harness（外壳）**：技能文件 + 库里的 `AGENTS.md` / `AI-START.md` / `SOURCE_OF_TRUTH.md` 就是给模型的「工作说明书」，决定它能做什么、按什么顺序做。
+- **Loop（循环）**：同步 → 评分 → 入库 → 构建，每批 10 条，脚本校验报错就让模型改正重写，这是最小的 agent loop。
+- **Memory / RAG 的替代**：不是每次检索原文，而是维护一份不断更新的 wiki（Karpathy 的思路）。
+- **Evals（评估）**：`.xbrain/eval/golden.json` 是人工确认过的评分基准，`xbrain check` 每次都核对模型打分有没有偏离。
+- **Orchestration（编排）**：首次评分时主会话把几百条切成每批 25 条，同时派 3–4 个 `xbrain-scorer` 子 agent 并行；它们不共享对话，只共享库里的文件。SessionStart hook 再把同步、评分、周刊、备份串起来在后台跑。
+
+---
+
+<div align="center">
+
+<sub>🤵 赛博大脑-X收藏管家 · 收藏、整理、出稿，一手包办</sub>
+
+</div>
