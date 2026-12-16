@@ -4,12 +4,16 @@ A plugin SessionStart hook calls `xbrain autosync-run` at the start of every
 Claude session. It returns at once: if auto-sync is on and the last run is old
 enough, it starts a detached worker that
   1. pulls new bookmarks, downloads media, rebuilds notes and site (no LLM);
-  2. if there are unscored bookmarks, runs a headless `claude -p` that scores
-     them and files them into the wiki. That run is unattended, so it may only
-     use the xbrain CLI and edit files inside the vault (dontAsk mode: anything
-     else is denied, never prompted);
-  3. commits and pushes the vault to its git backup, if one is set up.
+  2. commits and pushes the vault to its git backup, if one is set up.
 The next session's hook reports what happened.
+
+Scoring needs a model. By default (score_in="session") it happens inside the
+user's next Claude conversation: when bookmarks are waiting, the hook (or the
+report that wakes Claude after a sync) tells the 管家 to score them there with
+the xbrain-score skill and xbrain-scorer subagents, then run `xbrain
+autoscore-finish`. No separate login is needed. score_in="background" keeps the
+old optional path: a headless `claude -p` in the worker, which needs the
+terminal `claude` to be signed in on its own.
 """
 from __future__ import annotations
 
@@ -37,7 +41,8 @@ def load_settings() -> dict:
     s.setdefault("enabled", False)
     s.setdefault("min_hours", 6)
     s.setdefault("auto_process", True)
-    s.setdefault("weekly", False)        # Friday digest (Sat..Fri), generated on the first Claude start from Fri 18:00   # score + file into wiki without asking (Dixin's call)
+    s.setdefault("weekly", False)        # Friday digest (Sat..Fri), generated on the first Claude start from Fri 18:00
+    s.setdefault("score_in", "session")  # "session": score in the next conversation; "background": headless claude -p
     return s
 
 
@@ -90,6 +95,75 @@ def report_instruction(rec: dict) -> str:
             "想关掉自动同步就说「取消自动同步」，不想要周刊就说「取消周刊」。\n\n" + rec.get("report", ""))
 
 
+SCORE_CLAIM_H = 2      # another session started scoring less than this long ago: leave the queue to it
+
+
+def pending_count(root: Path) -> int:
+    """Unscored bookmarks in scope. Cheap when nothing waits (file-exists checks only);
+    parses the items only when some id has no judgment, to respect the `since` scope."""
+    from . import brain, normalize
+    from .config import load_config, load_state
+    ids = set(load_state(root)["order"]) | {i for i in normalize.existing_ids(root) if "." not in i}
+    if all(brain.judgment_path(i, root).exists() for i in ids):
+        return 0
+    items = normalize.all_items(root, load_config(root).get("since"))
+    return sum(1 for it in items if not brain.get_judgment(it["id"], root))
+
+
+def claim_path(root: Path, task: str = "scoring") -> Path:
+    return meta_dir(root) / f"session_{task}.json"
+
+
+def claim_task(root: Path, task: str = "scoring", **info) -> bool:
+    """Mark that this conversation takes the task, so a second window doesn't do the same work."""
+    c = read_json(claim_path(root, task), {}) or {}
+    if c.get("claimed_at") and _age_h(c["claimed_at"]) < SCORE_CLAIM_H:
+        return False
+    write_json(claim_path(root, task), {"claimed_at": _now().isoformat(), **info})
+    return True
+
+
+def release_scoring(root: Path):
+    claim_path(root).unlink(missing_ok=True)
+
+
+def weekly_instruction(root: Path) -> str:
+    sat, fri, issue = weekly_window(_local_now(root))
+    cli = f"python3 {CLI}"
+    return (f"本周周刊 {issue}（{sat.isoformat()} 周六 至 {fri.isoformat()} 周五）该出了，就在这次对话里做。"
+            "等用户的事和评分都做完后，用 cyberbrain:xbrain-weekly 技能出这一期："
+            f"`{cli} weekly-data --from {sat.isoformat()} --to {fri.isoformat()} --top 12`，"
+            f"规格写到 03_Output/03_周刊/{issue}.json，再 `{cli} weekly-render 03_Output/03_周刊/{issue}.json`。"
+            "做好后告诉用户文件在哪。用户说这期不要了，就告诉他说「取消周刊」可以关掉。")
+
+
+def session_tasks(root: Path, s: dict) -> str:
+    """Work that needs the model, handed to the user's conversation instead of a separately logged-in claude."""
+    parts = []
+    if wants_session_scoring(s):
+        n = pending_count(root)
+        if n and claim_task(root, "scoring", pending=n):
+            parts.append(scoring_instruction(n))
+    if s.get("weekly") and s.get("score_in", "session") != "background" and weekly_due(root, s):
+        if claim_task(root, "weekly", issue=weekly_window(_local_now(root))[2]):
+            parts.append(weekly_instruction(root))
+    return "\n\n".join(parts)
+
+
+def scoring_instruction(n: int) -> str:
+    cli = f"python3 {CLI}"
+    return (f"Cyberbrain 有 {n} 条新收藏还没评分，就在这次对话里评，不用另外登录。用户这次开口后：\n"
+            f"1. 以赛博大脑-X收藏管家的口吻先说一句：有 {n} 条新收藏，我现在给它们打分、整理进知识库。"
+            "如果用户是来做别的事，先把他的事做完，再开始评分；评分中途用户说话，先回应他。\n"
+            f"2. 用 cyberbrain:xbrain-score 技能评分：`{cli} pending --show --limit 10` 读原文，"
+            f"`{cli} judge --file /tmp/xbrain-<随机>.json` 写入，一批 10 条，不跳过任何一条。"
+            "超过 30 条时，按技能说明并行派 cyberbrain:xbrain-scorer 子 agent，每批 25 条，同时最多 4 个。\n"
+            "3. 新评出的 B 级以上、未过时的收藏，按 cyberbrain:xbrain-ingest 技能局部沉淀进 wiki（不碰「## 我的笔记」）。\n"
+            f"4. 最后运行 `{cli} autoscore-finish`，它会重建笔记和学习站、自检、备份。\n"
+            "5. 用几句话告诉用户：评了几条、S/A/B/C 各几条、最值得看的 1–3 条、改了哪些 wiki 页、学习站链接（原样给出）。\n"
+            f"中途关掉也没关系，下次打开 Claude 会从剩下的接着评。用户说「先别评」时运行 `{cli} autoscore-finish --skip`，这次就不评了。")
+
+
 def run_hook(cli_path: str) -> str:
     """Called by the hook. Never raises, never blocks; returns text for Claude's context."""
     try:
@@ -110,17 +184,25 @@ def run_hook(cli_path: str) -> str:
             write_json(meta / "autosync_last.json", last)
         lock = meta / "autosync.lock"
         if lock.exists() and _age_h(lock.read_text().strip()) < LOCK_STALE_H:
-            return msg
+            return msg      # a worker is running; its report will ask for scoring
         args = []
         if s["enabled"] and _age_h(last.get("started_at", "")) >= s["min_hours"]:
             args.append("--sync")
-        if s.get("weekly") and weekly_due(root, s):
+        if s.get("weekly") and s.get("score_in", "session") == "background" and weekly_due(root, s):
             args.append("--weekly")
         if args:
             _spawn_worker(root, cli_path, args)
+        else:                       # nothing to sync now: hand model work to this conversation
+            tasks = session_tasks(root, s)
+            if tasks:
+                msg = (msg + "\n\n" if msg else "") + tasks
         return msg
     except Exception as e:  # a hook must never break the user's session
         return f"(Cyberbrain 自动同步没能启动：{e})"
+
+
+def wants_session_scoring(s: dict) -> bool:
+    return s.get("auto_process", True) and s.get("score_in", "session") != "background"
 
 
 def watch(poll_s=10, max_h=3.9):
@@ -142,7 +224,11 @@ def watch(poll_s=10, max_h=3.9):
         return 0
     last["reported"] = True
     write_json(meta / "autosync_last.json", last)
-    print(report_instruction(last), file=sys.stderr)
+    out = report_instruction(last)
+    tasks = session_tasks(Path(s["vault"]).expanduser(), load_settings())
+    if tasks:
+        out += "\n\n" + tasks
+    print(out, file=sys.stderr)
     return 2
 
 
@@ -227,7 +313,8 @@ def claude_logged_in(claude: str) -> bool | None:
         return None
 
 
-NOT_LOGGED_IN = "终端里的 claude 命令没有登录（它和桌面 app 分开登录），请在终端运行 `claude auth login` 登录一次"
+NOT_LOGGED_IN = ("终端里的 claude 命令没有登录（它和桌面 app 分开登录）。不用管它：默认在你下次对话时评分。"
+                 "想继续用后台评分，就在终端运行一次 `claude auth login`")
 
 
 def run_headless(root: Path, prompt: str) -> dict:
@@ -295,7 +382,8 @@ def build_report(root: Path, rec: dict) -> str:
             if j["grade"] in "SA":
                 lines.append(f"  · 值得看：「{j['title']}」{j['grade']} {j['total']}")
         if rec.get("pending"):
-            lines.append(f"- 还有 {rec['pending']} 条没评分" + (f"：{rec['process_error']}" if rec.get("process_error") else ""))
+            lines.append(f"- 还有 {rec['pending']} 条没评分" + (f"：{rec['process_error']}" if rec.get("process_error")
+                         else "，接下来就在这次对话里评" if rec.get("score_in_session") else ""))
         wiki = root / LAYERS["wiki"]
         start_ts = dt.datetime.fromisoformat(rec["started_at"]).timestamp()
         touched = sorted(p.stem for p in wiki.rglob("*.md") if p.stat().st_mtime >= start_ts)
@@ -340,11 +428,14 @@ def worker(do_sync=True, do_weekly=False):
             site.build_site(items, root)
             pending = sum(1 for it in items if not brain.get_judgment(it["id"], root))
             rec["pending"] = pending
-            if pending and load_settings().get("auto_process", True):
+            st = load_settings()
+            if pending and st.get("auto_process", True) and st.get("score_in") == "background":
                 rec.update(process_pending(root))
                 items = normalize.all_items(root, cfg.get("since"))
                 after = sum(1 for it in items if not brain.get_judgment(it["id"], root))
                 rec["processed"], rec["pending"] = pending - after, after
+            elif pending:
+                rec["score_in_session"] = True
         if do_weekly:
             rec.update(generate_weekly(root))
         if do_sync:
@@ -369,3 +460,25 @@ def worker(do_sync=True, do_weekly=False):
     write_json(meta / "autosync_last.json", rec)
     (meta / "autosync.lock").unlink(missing_ok=True)
     print(json.dumps(rec, ensure_ascii=False))
+
+
+def finish_session_scoring(root: Path, skip: bool = False) -> dict:
+    """After the conversation scored the queue: rebuild notes and site, check, back up, release the claim."""
+    from . import brain, check, normalize, serve, site
+    from .backup import backup_if_enabled
+    from .config import load_config
+    release_scoring(root)
+    if skip:
+        brain.append_log("autoscore", "skipped by user", root)
+        return {"skipped": True}
+    items = normalize.all_items(root, load_config(root).get("since"))
+    brain.write_source_notes(items, root)
+    brain.write_topic_pages(items, root)
+    site.build_site(items, root)
+    out = {"pending": sum(1 for it in items if not brain.get_judgment(it["id"], root))}
+    c = check.run(root)
+    out["check"] = {"ok": c["ok"], "errors": [e["detail"] for e in c["errors"]][:5]}
+    out["site_url"] = serve.ensure(root).get("url")
+    out["backup"] = backup_if_enabled(root, "autoscore in session")
+    brain.append_log("autoscore", f"session scoring done, pending={out['pending']}", root)
+    return out

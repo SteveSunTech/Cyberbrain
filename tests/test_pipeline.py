@@ -187,6 +187,41 @@ msg = AS.run_hook("/fake/cli.py")
 assert "新增 3 条" in msg and "取消自动同步" in msg, msg
 assert AS.run_hook("/fake/cli.py") == ""          # reported once; lock held by new run
 _sp.Popen = _orig
+
+# scoring happens in the next conversation: no worker due, items waiting -> hook asks the 管家 to score them here
+_v0 = __import__("pathlib").Path(os.environ["XBRAIN_VAULT"])
+(_meta / "autosync.lock").unlink(missing_ok=True)
+(_meta / "autosync_last.json").write_text(_j.dumps({"started_at": AS._now().isoformat(), "finished_at": AS._now().isoformat(), "reported": True}))
+_np = AS.pending_count(_v0)
+assert _np == len(cli._pending(_v0, cli.load_config(_v0))) and _np > 0, _np
+_sp.Popen = lambda *a, **k: spawned.append(a[0])
+_n_spawned = len(spawned)
+msg = AS.run_hook("/fake/cli.py")
+assert len(spawned) == _n_spawned, "no sync due, no worker"
+assert f"{_np} 条新收藏还没评分" in msg and "xbrain-score" in msg and "xbrain-scorer" in msg and "autoscore-finish" in msg, msg
+assert "login" not in msg
+assert AS.run_hook("/fake/cli.py") == "", "a second window must not score the same queue"
+cli.main(["autoscore-finish", "--skip"])
+assert not AS.claim_path(_v0).exists()
+assert "还没评分" in AS.run_hook("/fake/cli.py")          # claim released -> next session asks again
+AS.release_scoring(_v0)
+cli.main(["autosync", "status", "--score-in", "background"])
+assert AS.load_settings()["score_in"] == "background"
+assert AS.run_hook("/fake/cli.py") == "", "background mode: the worker scores, the hook doesn't ask"
+cli.main(["autosync", "status", "--score-in", "session"])
+# a due weekly issue is also made in the conversation, after scoring, not by a headless worker
+_ws = AS.load_settings(); _ws.update(weekly=True, weekly_since="2000-01-01"); AS.save_settings(_ws)
+_n_spawned = len(spawned)
+msg = AS.run_hook("/fake/cli.py")
+assert len(spawned) == _n_spawned and "还没评分" in msg and "weekly-render" in msg and "xbrain-weekly" in msg, msg
+assert AS.run_hook("/fake/cli.py") == ""
+AS.release_scoring(_v0); AS.claim_path(_v0, "weekly").unlink()
+_ws["weekly"] = False; AS.save_settings(_ws)
+_sp.Popen = _orig
+# the worker leaves scoring to the session and the report says so
+_rep0 = AS.build_report(_v0, {"started_at": AS._now().isoformat(), "finished_at": AS._now().isoformat(),
+                              "did_sync": True, "new": 0, "pending": 4, "score_in_session": True})
+assert "还有 4 条没评分，接下来就在这次对话里评" in _rep0, _rep0
 cli.main(["autosync", "off"])
 
 # report built from a real run record: new items with grades, wiki pages touched
@@ -228,6 +263,23 @@ os.environ["PATH"] = f"{_bin}:{os.environ['PATH']}"
 assert AS2.process_pending(_v) == {}
 _args = (tmp / "claude_args.txt").read_text()
 assert "dontAsk" in _args and "xbrain_cli.py *)" in _args and f"Edit(//{str(_v.resolve()).lstrip('/')}/**)" in _args, _args[-400:]
+
+# worker in the default session mode: syncs, never starts the headless claude, leaves the queue to the next conversation
+import xbrain.sync as _xs, xbrain.serve as _xsv
+(tmp / "claude_args.txt").unlink()
+_saved = (_xs.sync, _xs.refetch_media, _xsv.ensure)
+_xs.sync, _xs.refetch_media, _xsv.ensure = (lambda root=None: {"new": 0, "reached_end": True}), (lambda root=None: 0), (lambda root=None: {"url": "http://localhost:8080/"})
+AS2.worker(do_sync=True)
+_last = _j.loads((_v / ".xbrain" / "autosync_last.json").read_text())
+assert _last.get("score_in_session") and _last["pending"] > 0 and not (tmp / "claude_args.txt").exists(), _last
+assert "接下来就在这次对话里评" in _last["report"], _last["report"]
+_s = AS2.load_settings(); _s["score_in"] = "background"; AS2.save_settings(_s)
+AS2.worker(do_sync=True)
+assert (tmp / "claude_args.txt").exists(), "background mode still runs the headless claude"
+_s["score_in"] = "session"; AS2.save_settings(_s)
+_fin = AS2.finish_session_scoring(_v)
+assert _fin["site_url"] == "http://localhost:8080/" and "pending" in _fin and not AS2.claim_path(_v).exists(), _fin
+_xs.sync, _xs.refetch_media, _xsv.ensure = _saved
 
 # local media links from the site resolve to the real file
 from xbrain import site as _site
