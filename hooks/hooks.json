@@ -1,5 +1,5 @@
 {
-  "description": "Cyberbrain: on Claude start, run the background sync / Friday digest if due, and wake Claude with a full report when it finishes.",
+  "description": "Cyberbrain: on Claude start, run the background sync if due, wake Claude with a report when it finishes, and hand unscored bookmarks and a due Friday digest to the conversation.",
   "hooks": {
     "SessionStart": [
       {

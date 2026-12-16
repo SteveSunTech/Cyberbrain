@@ -148,8 +148,8 @@ def cmd_doctor(a):
                    "fix": None if free_gb > 5 else "空间不足 5GB，只下图片不下视频（x.video_quality=none）"})
     claude = autosync.find_claude()
     checks.append({"name": "claude_cli", "ok": bool(claude), "detail": claude,
-                   "fix": None if claude else "后台自动整理需要 claude 命令行；没有也能用，只是新收藏要在对话里整理"})
-    if claude:
+                   "fix": None if claude else "不影响使用：新收藏在下次对话里评分。只有选了后台评分（autosync --score-in background）才需要它"})
+    if claude and autosync.load_settings().get("score_in") == "background":
         li = autosync.claude_logged_in(claude)
         checks.append({"name": "claude_cli_login", "ok": li is not False, "detail": {True: "已登录", False: "未登录", None: "未知"}[li],
                        "fix": None if li is not False else autosync.NOT_LOGGED_IN})
@@ -280,6 +280,9 @@ def cmd_autosync(a):
             s["vault"] = str(vault_root())
         if a.min_hours is not None:
             s["min_hours"] = a.min_hours
+    if a.score_in:
+        s["score_in"] = a.score_in
+    if a.action in ("on", "off") or a.score_in:
         autosync.save_settings(s)
     s["last"] = read_json(meta_dir(Path(s["vault"])) / "autosync_last.json", {}) if s.get("vault") else {}
     print(json.dumps(s, ensure_ascii=False, indent=2))
@@ -305,6 +308,11 @@ def cmd_autosync_run(a):
 def cmd_autosync_worker(a):
     from . import autosync
     autosync.worker(do_sync=a.sync, do_weekly=a.weekly)
+
+
+def cmd_autoscore_finish(a):
+    from . import autosync
+    print(json.dumps(autosync.finish_session_scoring(vault_root(), skip=a.skip), ensure_ascii=False, indent=2))
 
 
 def cmd_autosync_watch(a):
@@ -571,7 +579,11 @@ def main(argv=None):
     x = s.add_parser("doctor"); x.set_defaults(f=cmd_doctor)
     x = s.add_parser("onboarding-snooze"); x.add_argument("--off", action="store_true"); x.set_defaults(f=cmd_snooze)
     x = s.add_parser("autosync"); x.add_argument("action", choices=["on", "off", "status"])
-    x.add_argument("--min-hours", type=float); x.set_defaults(f=cmd_autosync)
+    x.add_argument("--min-hours", type=float)
+    x.add_argument("--score-in", choices=["session", "background"],
+                   help="session（默认）：下次对话里评分；background：后台用终端 claude 评分，需要单独登录")
+    x.set_defaults(f=cmd_autosync)
+    x = s.add_parser("autoscore-finish"); x.add_argument("--skip", action="store_true"); x.set_defaults(f=cmd_autoscore_finish)
     x = s.add_parser("backup"); x.add_argument("--setup", action="store_true"); x.add_argument("--remote")
     x.add_argument("-m", "--message"); x.set_defaults(f=cmd_backup)
     x = s.add_parser("autosync-run"); x.set_defaults(f=cmd_autosync_run)
