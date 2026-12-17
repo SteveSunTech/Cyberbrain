@@ -77,19 +77,62 @@ if (!file) { console.error('usage: node tests/test_site_ui.js <site/index.html>'
   await page.keyboard.press('Escape'); await settle();
   check(await page.locator('#reader[open]').count() === 0, 'Escape closes the reader');
 
-  // "/" focuses search when not typing
+  // "/" focuses search when not typing; the search bar stays at the top, so it works when scrolled too
   // blur instead of clicking a corner: on macOS the click can land before the reader's close finishes
   await page.evaluate(() => document.activeElement && document.activeElement.blur && document.activeElement.blur());
-  // at the top "/" goes to the main search box; scrolled down (reader closing can leave the page scrolled,
-  // as on the macOS runner) it goes to the sticky mini bar's box instead
   await page.evaluate(() => window.scrollTo(0, 0)); await page.waitForTimeout(400);
   await page.keyboard.press('/'); await settle();
   check(await page.evaluate(() => document.activeElement && document.activeElement.id === 'q'), '"/" focuses the search box');
   await page.evaluate(() => document.activeElement.blur());
   await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight)); await page.waitForTimeout(400);
+  const sb = await page.locator('#q').boundingBox();
+  check(sb && sb.y >= 0 && sb.y < 100, 'search box stays visible at the top when scrolled');
   await page.keyboard.press('/'); await settle();
-  check(await page.evaluate(() => document.activeElement && document.activeElement.id === (document.querySelector('#mini').classList.contains('show') ? 'q2' : 'q')),
-        '"/" focuses the visible search box when scrolled');
+  check(await page.evaluate(() => document.activeElement && document.activeElement.id === 'q'), '"/" focuses the search box when scrolled');
+  await page.evaluate(() => { document.activeElement.blur(); window.scrollTo(0, 0); }); await page.waitForTimeout(300);
+
+  // left filter panel sits beside the cards on a wide screen
+  const sideBox = await page.locator('#side').boundingBox(), gridBox = await page.locator('#grid').boundingBox();
+  check(sideBox && gridBox && sideBox.x + sideBox.width <= gridBox.x, 'filters are on the left, cards on the right');
+  // topic filter: picking one changes the page title and narrows the list
+  const t = page.locator('#f-topic [data-k="topic"]:not([disabled])').nth(1);
+  if (await t.count()) {
+    const name = (await t.locator('.t').textContent()).trim();
+    await t.click(); await settle();
+    check(await page.textContent('#title') === name && await count() <= total, `topic filter sets the title to "${name}"`);
+    await t.click(); await settle();
+    check(await page.textContent('#title') === '全部收藏' && await count() === total, 'clicking the topic again goes back to all');
+  }
+  // year opens its months right under it
+  const y = page.locator('#f-year [data-k="year"]:not([disabled])').nth(1);
+  if (await y.count()) {
+    await y.click(); await settle();
+    check(await page.locator('#f-month:not([hidden]) [data-k="month"]').count() > 0, 'picking a year shows its months');
+    await y.click(); await settle();
+  }
+  // list view keeps every item and is remembered
+  await page.click('[data-layout="list"]'); await settle();
+  check(await page.locator('#grid.list').count() === 1 && await count() === total, 'list view');
+  await page.reload(); await settle();
+  check(await page.locator('#grid.list').count() === 1, 'list view is remembered after reload');
+  await page.click('[data-layout="grid"]'); await settle();
+  // cards fill several columns, no card wider than the content area
+  check(await page.locator('#grid > .col').count() >= 2, 'cards are laid out in columns');
+  // infinite scroll adds more cards
+  const before = await page.locator('.card').count();
+  if (total > before) {
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight)); await page.waitForTimeout(600);
+    check(await page.locator('.card').count() > before, 'scrolling down loads more cards');
+  }
+
+  // phone: filters hide behind a button and slide in
+  await page.setViewportSize({ width: 390, height: 844 }); await page.evaluate(() => window.scrollTo(0, 0)); await settle();
+  const vw = await page.evaluate(() => document.documentElement.scrollWidth);
+  check(vw <= 390, `phone: nothing wider than the screen (${vw})`);
+  await page.click('#fbtn'); await settle();
+  check(await page.locator('#side.open').count() === 1, 'phone: 筛选 button opens the filter panel');
+  await page.keyboard.press('Escape'); await settle();
+  check(await page.locator('#side.open').count() === 0, 'phone: Escape closes the filter panel');
 
   check(errors.length === 0, `no JavaScript errors (${errors.join(' | ')})`);
   await browser.close();
