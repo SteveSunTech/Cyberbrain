@@ -55,23 +55,35 @@ STAGES = [
     (3, "整理", "给每条收藏打分、分主题"),
     (4, "建知识库", "把好内容沉淀成互相链接的 wiki"),
     (5, "看成果", "打开学习站和 Obsidian"),
-    (6, "自动任务", "新收藏自动进库，每周五自动出周刊"),
+    (6, "自动任务", "每天定时在云端同步，每周五出周刊"),
     (7, "写内容", "从收藏里找选题，写成可以直接发的内容"),
 ]
-STEP_STAGE = {"init": 1, "full_sync": 2, "scoring": 3, "topics": 3, "wiki": 4, "site": 5, "autosync": 6, "content": 7, "done": 7}
+STEP_STAGE = {"init": 1, "full_sync": 2, "scoring": 3, "topics": 3, "wiki": 4, "site": 5, "cloud": 6, "content": 7, "done": 7}
+
+
+def full_sync_done(root) -> bool:
+    """The one fact the 管家 must never get wrong: a vault that already holds bookmarks has had its full import.
+    Older vaults never set the flag, so having bookmarks counts on its own."""
+    ob = load_config(root).get("onboarding") or {}
+    return ob.get("full_sync") == "done" or bool(load_state(root)["known"])
+
+
+def schedule_answered(ob: dict) -> bool:
+    # "autosync" is the answer from before the cloud schedule existed; it still counts as answered
+    return ob.get("cloud") in ("on", "off") or ob.get("autosync") in ("on", "off")
 
 
 def next_onboarding_step(root, init):
     """Deterministic state machine: the code decides where onboarding stands, the agent only talks.
-    The user is asked only at autosync and content; everything else has a default."""
+    The user is asked only at the schedule and content steps; everything else has a default.
+    Once bookmarks are in, the answer is never "full_sync" again."""
     if not init:
         return "init"
     cfg = load_config(root)
     ob = cfg.get("onboarding") or {}
-    if ob.get("autosync") in ("on", "off") and ob.get("content") in ("done", "skip"):
+    if schedule_answered(ob) and ob.get("content") in ("done", "skip"):
         return "done"   # finished once; new bookmarks are daily work, not onboarding
-    state = load_state(root)
-    if not state["known"] or ob.get("full_sync") != "done":
+    if not full_sync_done(root):
         return "full_sync"
     items = normalize.all_items(root, cfg.get("since"))
     if not all(brain.get_judgment(it["id"], root) for it in items):
@@ -82,8 +94,8 @@ def next_onboarding_step(root, init):
         return "wiki"
     if not (root / LAYERS["outputs"] / "site" / "index.html").exists() or ob.get("site") != "done":
         return "site"
-    if ob.get("autosync") not in ("on", "off"):
-        return "autosync"
+    if not schedule_answered(ob):
+        return "cloud"
     if ob.get("content") not in ("done", "skip"):
         return "content"
     return "done"
@@ -213,6 +225,10 @@ def cmd_import_capture(a):
     limit = a.limit or int(os.environ.get("XBRAIN_TRIAL_LIMIT") or 0) or None
     r = import_file(dst, root, limit=limit)
     brain.append_log("import-capture", f"{dst.name} added={r['added']} enriched={r['enriched']}")
+    if load_state(root)["known"]:
+        cfg = load_config(root)
+        cfg.setdefault("onboarding", {})["full_sync"] = "done"   # the 管家's memory: never offer the full import again
+        save_config(cfg, root)
     from . import autosync
     autosync.note_free_fill(root, bookmarks=True)
     print(json.dumps({"file": str(dst.relative_to(root)), **r}, ensure_ascii=False))
@@ -563,6 +579,72 @@ def cmd_config(a):
     print(json.dumps(cfg, ensure_ascii=False, indent=2))
 
 
+
+def cmd_memory(a):
+    """The 管家's memory: read first every time /xbrain is called."""
+    from . import cloud
+    root = vault_root()
+    if a.mark_reported:
+        cloud.mark_reported(a.mark_reported.split(","))
+    print(json.dumps(cloud.butler_memory(root), ensure_ascii=False, indent=2))
+
+
+def cmd_cloud_run(a):
+    from . import cloud
+    rec = cloud.cloud_run(vault_root())
+    print(json.dumps({k: rec.get(k) for k in ("id", "new", "pending", "credits_depleted", "error", "pushed",
+                                              "weekly_issue", "videos")}, ensure_ascii=False))
+    print("\n接下来要做的事：\n" + cloud.next_steps(rec))
+
+
+def cmd_cloud_finish(a):
+    from . import cloud
+    root = vault_root()
+    rec = cloud.cloud_finish(root, a.run)
+    print(cloud.report(root, rec))
+
+
+def cmd_cloud_schedule(a):
+    from . import cloud
+    root = vault_root()
+    weekly = None if a.weekly is None else a.weekly == "on"
+    enabled = None if a.enabled is None else a.enabled == "on"
+    c = cloud.set_schedule(root, a.time, weekly, a.trigger_id, enabled)
+    print(json.dumps(c, ensure_ascii=False, indent=2))
+
+
+def cmd_cloud_prompt(a):
+    from . import cloud
+    print(cloud.cloud_prompt(vault_root()))
+
+
+def cmd_cloud_token(a):
+    """Mac, once: put the X token into the vault, encrypted. The key goes to the clipboard, never into the chat."""
+    from . import tokenstore
+    r = tokenstore.export_to_vault(vault_root())
+    if a.copy_key:
+        import subprocess
+        subprocess.run(["pbcopy"], input=tokenstore.get_key(), text=True, check=True)
+        r["key"] = "已复制到剪贴板"
+    print(json.dumps(r, ensure_ascii=False))
+
+
+def cmd_mac_pull(a):
+    from . import cloud
+    print(json.dumps(cloud.mac_pull(vault_root()), ensure_ascii=False))
+
+
+def cmd_mac_setup(a):
+    from . import cloud
+    print(json.dumps(cloud.mac_setup(vault_root(), install=not a.dry_run), ensure_ascii=False))
+
+
+def cmd_videos(a):
+    from . import videos
+    root = vault_root()
+    r = videos.push(root, limit=a.limit) if a.action == "push" else videos.pull(root)
+    print(json.dumps(r, ensure_ascii=False))
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="xbrain")
     s = p.add_subparsers(dest="cmd", required=True)
@@ -615,6 +697,17 @@ def main(argv=None):
     x = s.add_parser("weekly"); x.add_argument("action", choices=["on", "off", "status"]); x.set_defaults(f=cmd_weekly)
     x = s.add_parser("import-capture"); x.add_argument("file", nargs="?"); x.add_argument("--limit", type=int); x.set_defaults(f=cmd_import_capture)
     x = s.add_parser("config-set"); x.add_argument("key"); x.add_argument("value"); x.set_defaults(f=cmd_config)
+    x = s.add_parser("memory"); x.add_argument("--mark-reported"); x.set_defaults(f=cmd_memory)
+    s.add_parser("cloud-run").set_defaults(f=cmd_cloud_run)
+    x = s.add_parser("cloud-finish"); x.add_argument("--run"); x.set_defaults(f=cmd_cloud_finish)
+    x = s.add_parser("cloud-schedule"); x.add_argument("--time"); x.add_argument("--weekly", choices=["on", "off"])
+    x.add_argument("--trigger-id"); x.add_argument("--enabled", choices=["on", "off"]); x.set_defaults(f=cmd_cloud_schedule)
+    s.add_parser("cloud-prompt").set_defaults(f=cmd_cloud_prompt)
+    x = s.add_parser("cloud-token"); x.add_argument("--copy-key", action="store_true"); x.set_defaults(f=cmd_cloud_token)
+    s.add_parser("mac-pull").set_defaults(f=cmd_mac_pull)
+    x = s.add_parser("mac-setup"); x.add_argument("--dry-run", action="store_true"); x.set_defaults(f=cmd_mac_setup)
+    x = s.add_parser("videos"); x.add_argument("action", choices=["push", "pull"]); x.add_argument("--limit", type=int)
+    x.set_defaults(f=cmd_videos)
     a = p.parse_args(argv)
     a.f(a)
 
