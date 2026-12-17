@@ -1,5 +1,5 @@
 {
-  "description": "Cyberbrain: on Claude start, run the background sync if due, wake Claude with a report when it finishes, and hand unscored bookmarks and a due Friday digest to the conversation.",
+  "description": "Cyberbrain: on Claude start, check whether a sync, scoring or the Friday digest is due and hand it to the conversation, where the 管家 does it in front of the user. Starts no background process unless background mode is chosen.",
   "hooks": {
     "SessionStart": [
       {

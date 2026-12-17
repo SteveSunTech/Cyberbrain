@@ -99,11 +99,16 @@ def fetch_thread(bundle):
         return
 
 
+SKIP_VIDEO = False   # set by `autosync-now`: videos are fetched afterwards by `xbrain media`, so one command stays short
+
+
 def download_media(bundle, root=None):
     out = raw_dir(root) / "media" / bundle["post"]["id"]
     saved = []
     for i, m in enumerate(bundle.get("media", [])):
         url = m.get("url")
+        if m.get("type") in ("video", "animated_gif") and SKIP_VIDEO:
+            continue
         if m.get("type") in ("video", "animated_gif"):
             vs = [v for v in m.get("variants", []) if v.get("content_type") == "video/mp4"]
             if vs:

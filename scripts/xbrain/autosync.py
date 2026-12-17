@@ -1,19 +1,16 @@
-"""Sync when the user opens Claude.
+"""Sync when the user opens a conversation.
 
 A plugin SessionStart hook calls `xbrain autosync-run` at the start of every
-Claude session. It returns at once: if auto-sync is on and the last run is old
-enough, it starts a detached worker that
-  1. pulls new bookmarks, downloads media, rebuilds notes and site (no LLM);
-  2. commits and pushes the vault to its git backup, if one is set up.
-The next session's hook reports what happened.
+Claude Code session. It only decides and returns at once. By default
+(score_in="session") nothing runs in the background: when a sync is due, or
+bookmarks wait to be scored, or the Friday digest is due, the hook hands that
+work to the conversation, and the 管家 does it there in front of the user:
+`xbrain autosync-now` (sync, notes, site, check, backup, report), then scoring
+with the xbrain-score skill and xbrain-scorer subagents, then
+`xbrain autoscore-finish`.
 
-Scoring needs a model. By default (score_in="session") it happens inside the
-user's next Claude conversation: when bookmarks are waiting, the hook (or the
-report that wakes Claude after a sync) tells the 管家 to score them there with
-the xbrain-score skill and xbrain-scorer subagents, then run `xbrain
-autoscore-finish`. No separate login is needed. score_in="background" keeps the
-old optional path: a headless `claude -p` in the worker, which needs the
-terminal `claude` to be signed in on its own.
+score_in="background" keeps the old optional path: a detached worker syncs and
+a headless `claude -p` scores, which needs the terminal `claude` signed in.
 """
 from __future__ import annotations
 
@@ -30,6 +27,33 @@ LOCK_STALE_H = 4
 PROCESS_TIMEOUT_S = 3 * 3600
 PLUGIN_ROOT = Path(__file__).resolve().parents[2]
 CLI = PLUGIN_ROOT / "scripts" / "xbrain_cli.py"
+
+
+def _pid_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except Exception:
+        return True
+
+
+def write_lock(root: Path, pid: int | None = None):
+    (meta_dir(root) / "autosync.lock").write_text(f"{_now().isoformat()} {pid or os.getpid()}")
+
+
+def lock_held(root: Path) -> bool:
+    """A sync is running: lock younger than LOCK_STALE_H and, when it names a process, that process is alive
+    (a conversation closed mid-sync must not block syncing for hours)."""
+    lock = meta_dir(root) / "autosync.lock"
+    try:
+        parts = lock.read_text().split()
+    except FileNotFoundError:
+        return False
+    if not parts or _age_h(parts[0]) >= LOCK_STALE_H:
+        return False
+    return _pid_alive(int(parts[1])) if len(parts) > 1 and parts[1].isdigit() else True
 
 
 def settings_path() -> Path:
@@ -80,13 +104,15 @@ def onboarding_prompt(s: dict) -> str:
 
 def _spawn_worker(root: Path, cli_path: str, args):
     meta = meta_dir(root)
-    (meta / "autosync.lock").write_text(_now().isoformat())
+    write_lock(root)
     log = open(meta / "autosync.log", "a", encoding="utf-8")
     extra = [str(Path(d).expanduser()) for d in ("~/.local/bin", "/opt/homebrew/bin", "/usr/local/bin")]
     env = dict(os.environ, XBRAIN_VAULT=str(root),
                PATH=os.pathsep.join([os.environ.get("PATH", "")] + extra))
-    subprocess.Popen([sys.executable, cli_path, "autosync-worker", *args], stdout=log, stderr=log,
-                     stdin=subprocess.DEVNULL, env=env, start_new_session=True, cwd=str(root))
+    proc = subprocess.Popen([sys.executable, cli_path, "autosync-worker", *args], stdout=log, stderr=log,
+                            stdin=subprocess.DEVNULL, env=env, start_new_session=True, cwd=str(root))
+    if getattr(proc, "pid", None):
+        write_lock(root, proc.pid)
 
 
 def report_instruction(rec: dict) -> str:
@@ -95,7 +121,8 @@ def report_instruction(rec: dict) -> str:
             "想关掉自动同步就说「取消自动同步」，不想要周刊就说「取消周刊」。\n\n" + rec.get("report", ""))
 
 
-SCORE_CLAIM_H = 2      # another session started scoring less than this long ago: leave the queue to it
+SCORE_CLAIM_H = 0.5    # another conversation touched the queue less than this long ago: leave it to that one
+                       # (renewed by every `xbrain pending`, so an active scorer keeps it; an abandoned one frees it fast)
 
 
 def pending_count(root: Path) -> int:
@@ -104,10 +131,14 @@ def pending_count(root: Path) -> int:
     from . import brain, normalize
     from .config import load_config, load_state
     ids = set(load_state(root)["order"]) | {i for i in normalize.existing_ids(root) if "." not in i}
-    if all(brain.judgment_path(i, root).exists() for i in ids):
-        return 0
-    items = normalize.all_items(root, load_config(root).get("since"))
-    return sum(1 for it in items if not brain.get_judgment(it["id"], root))
+    todo = [i for i in ids if not brain.judgment_path(i, root).exists()]
+    since = load_config(root).get("since") if todo else None
+    n = 0
+    for pid in todo:                       # normalize only the unscored ones (the hook has 15 seconds)
+        it = normalize.normalize(pid, root, 0)
+        if it and not (since and it["created_at"] and it["created_at"][:10] < since):
+            n += 1
+    return n
 
 
 def claim_path(root: Path, task: str = "scoring") -> Path:
@@ -121,6 +152,19 @@ def claim_task(root: Path, task: str = "scoring", **info) -> bool:
         return False
     write_json(claim_path(root, task), {"claimed_at": _now().isoformat(), **info})
     return True
+
+
+def touch_claim(root: Path, task: str = "scoring"):
+    p = claim_path(root, task)
+    c = read_json(p, None)
+    if c is not None:
+        c["claimed_at"] = _now().isoformat()
+        write_json(p, c)
+
+
+def finish_instruction() -> str:
+    return (f"上次对话评完了待评分的收藏，但还没收尾。等用户的事做完后运行 `python3 {CLI} autoscore-finish`"
+            "（重建笔记和学习站、自检、备份），再用一句话告诉用户学习站已更新，链接原样给出。")
 
 
 def release_scoring(root: Path):
@@ -180,13 +224,38 @@ def free_sync_instruction(root: Path) -> str:
             "用户想以后都不用接口抓推文串，就 `" + cli + " config-set x.fetch_threads false`。")
 
 
-def session_tasks(root: Path, s: dict) -> str:
-    """Work that needs the model, handed to the user's conversation instead of a separately logged-in claude."""
+def in_session(s: dict) -> bool:
+    """Default: everything runs in the user's conversation, nothing in the background."""
+    return s.get("score_in", "session") != "background"
+
+
+def sync_instruction() -> str:
+    cli = f"python3 {CLI}"
+    return ("Cyberbrain 到了自动同步的时间（距上次满 6 小时）。全部在这次对话里做，不起后台进程。用户这次开口后：\n"
+            "1. 以赛博大脑-X收藏管家的口吻先说一句：我先同步一下你的 X 收藏，几分钟就好。"
+            "如果用户是来做别的事，先把他的事做完，再同步；中途用户说话，先回应他。用户说「先别同步」就跳过这次。\n"
+            f"2. 用 Bash 运行 `{cli} autosync-now`（timeout 设 600000）。它拉新收藏和图片、重建笔记和学习站、自检、备份，"
+            "最后打出一份报告。它说「刚同步过」或「另一个窗口正在同步」就跳过第 3、5 步。\n"
+            "3. 把报告分条告诉用户（新增几条、哪里出了问题怎么修、学习站链接原样给出）。\n"
+            f"4. 输出里 videos_pending 大于 0：用 Bash 的后台运行方式跑 `{cli} media` 下视频，不等它，跑完告诉用户一声。\n"
+            f"5. 报告里还有没评分的收藏，就接着在这次对话里评：用 cyberbrain:xbrain-score 技能，`{cli} pending --show --limit 10` 读原文，"
+            f"`{cli} judge --file /tmp/xbrain-<随机>.json` 写入，一批 10 条；超过 30 条时并行派 cyberbrain:xbrain-scorer 子 agent，每批 25 条，同时最多 4 个。"
+            "B 级以上、未过时的按 cyberbrain:xbrain-ingest 局部沉淀进 wiki（不碰「## 我的笔记」）。"
+            f"评完运行 `{cli} autoscore-finish`，再用几句话汇报：评了几条、S/A/B/C 各几条、最值得看的 1–3 条、改了哪些 wiki 页。\n"
+            "最后加一句：想关掉自动同步就说「取消自动同步」。")
+
+
+def session_tasks(root: Path, s: dict, synced_here: bool = False) -> str:
+    """Work handed to the user's conversation. When this conversation also syncs, scoring is part of that instruction."""
     parts = []
-    if wants_session_scoring(s):
+    if synced_here:
+        claim_task(root, "scoring", pending="after sync")
+    elif wants_session_scoring(s):
         n = pending_count(root)
         if n and claim_task(root, "scoring", pending=n):
             parts.append(scoring_instruction(n))
+        elif not n and claim_path(root).exists() and claim_task(root, "scoring", pending=0):
+            parts.append(finish_instruction())      # scored everything last time but closed before the rebuild
     if s.get("weekly") and s.get("score_in", "session") != "background" and weekly_due(root, s):
         if claim_task(root, "weekly", issue=weekly_window(_local_now(root))[2]):
             parts.append(weekly_instruction(root))
@@ -227,11 +296,20 @@ def run_hook(cli_path: str) -> str:
             msg = report_instruction(last)
             last["reported"] = True
             write_json(meta / "autosync_last.json", last)
-        lock = meta / "autosync.lock"
-        if lock.exists() and _age_h(lock.read_text().strip()) < LOCK_STALE_H:
-            return msg      # a worker is running; its report will ask for scoring
+        if lock_held(root):
+            return msg      # a sync is running; its report (or that conversation) handles scoring
+        sync_due = s["enabled"] and _age_h(last.get("started_at", "")) >= s["min_hours"]
+        if in_session(s):           # default: the 管家 does it in this conversation, in front of the user
+            parts = []
+            synced_here = sync_due     # no claim: `autosync-now` locks and re-checks, so a window that never runs it blocks nobody
+            if synced_here:
+                parts.append(sync_instruction())
+            tasks = session_tasks(root, s, synced_here)
+            if tasks:
+                parts.append(tasks)
+            return "\n\n".join(p for p in [msg] + parts if p)
         args = []
-        if s["enabled"] and _age_h(last.get("started_at", "")) >= s["min_hours"]:
+        if sync_due:
             args.append("--sync")
         if s.get("weekly") and s.get("score_in", "session") == "background" and weekly_due(root, s):
             args.append("--weekly")
@@ -254,7 +332,7 @@ def watch(poll_s=10, max_h=3.9):
     """asyncRewake hook: wait for the worker this session started, then wake Claude with the report (exit 2)."""
     import time
     s = load_settings()
-    if not s.get("vault"):
+    if not s.get("vault") or in_session(s):     # session mode starts no worker: nothing to wait for
         return 0
     meta = meta_dir(Path(s["vault"]).expanduser())
     time.sleep(3)                      # let the sync hook create the lock
@@ -455,7 +533,41 @@ def build_report(root: Path, rec: dict) -> str:
     return "\n".join(lines)
 
 
-def worker(do_sync=True, do_weekly=False):
+def run_now() -> dict:
+    """Sync in the foreground, called by the 管家 inside the conversation (`xbrain autosync-now`)."""
+    from .config import vault_root
+    from . import sync as _sync
+    root = vault_root()
+    if lock_held(root):
+        return {"busy": True, "report": "另一个窗口正在同步，这次不重复同步。"}
+    s = load_settings()
+    last = read_json(meta_dir(root) / "autosync_last.json", {}) or {}
+    if last.get("finished_at") and _age_h(last.get("started_at", "")) < s["min_hours"]:
+        return {"skipped": True, "report": f"{_fmt_local(root, last.get('started_at'))} 刚同步过，这次跳过。"}
+    write_lock(root)
+    _sync.SKIP_VIDEO = True
+    try:
+        worker(do_sync=True, quiet=True)
+    finally:
+        _sync.SKIP_VIDEO = False
+    rec = read_json(meta_dir(root) / "autosync_last.json", {}) or {}
+    rec["reported"] = True              # the conversation shows the report itself
+    rec["videos_pending"] = videos_pending(root)
+    write_json(meta_dir(root) / "autosync_last.json", rec)
+    return rec
+
+
+def videos_pending(root: Path) -> int:
+    from .sync import raw_dir
+    n = 0
+    for p in (raw_dir(root) / "posts").glob("*.json"):
+        b = read_json(p, {}) or {}
+        if "." not in p.stem and b.get("media") and len(b.get("local_media") or []) < len(b["media"]):
+            n += 1
+    return n
+
+
+def worker(do_sync=True, do_weekly=False, quiet=False):
     from . import brain, normalize, site
     from .config import load_config, vault_root
     from .sync import refetch_media, sync
@@ -521,7 +633,8 @@ def worker(do_sync=True, do_weekly=False):
         rec["report"] = f"（报告生成失败：{e}）{json.dumps(rec, ensure_ascii=False)[:500]}"
     write_json(meta / "autosync_last.json", rec)
     (meta / "autosync.lock").unlink(missing_ok=True)
-    print(json.dumps(rec, ensure_ascii=False))
+    if not quiet:
+        print(json.dumps(rec, ensure_ascii=False))
 
 
 def finish_session_scoring(root: Path, skip: bool = False) -> dict:
