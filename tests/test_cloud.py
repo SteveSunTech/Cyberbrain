@@ -93,7 +93,7 @@ for bad in [lambda: tokenstore.decrypt(blob, "wrong"),
 write_json(token_path(), {"access_token": "a", "refresh_token": "r1", "client_id": "c", "obtained_at": 0, "expires_in": 0},
            private=True)
 r = tokenstore.export_to_vault(V)
-assert (V / ".xbrain/x_token.enc").exists() and "r1" not in (V / ".xbrain/x_token.enc").read_text()
+assert (V / ".xbrain/x_token.enc").exists() and "refresh_token" not in (V / ".xbrain/x_token.enc").read_text()
 # cloud: key from the environment, token from the vault; a refresh writes the new (rotated) token back into the vault
 os.environ["XBRAIN_TOKEN_KEY"] = tokenstore.key_path().read_text()
 token_path().unlink()
