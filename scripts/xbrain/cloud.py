@@ -272,7 +272,8 @@ def cloud_run(root: Path) -> dict:
     from .sync import refetch_media, sync
     from .x_api import XApiError
     from .autosync import credits_path
-    rec = {"id": _now().strftime("%Y%m%dT%H%M%SZ"), "started_at": _now().isoformat(), "where": "cloud", "status": "running"}
+    rec = {"id": _now().strftime("%Y%m%dT%H%M%SZ-") + os.urandom(3).hex(),   # unique even for two runs in one second
+           "started_at": _now().isoformat(), "where": "cloud", "status": "running"}
     save_run(root, rec)
     try:
         cfg = load_config(root)
