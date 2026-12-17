@@ -223,7 +223,16 @@ AskUserQuestion（**一定要问，不能自己定时间**）：
 8. **定时任务**：`$XB cloud-schedule --time <HH:MM> --enabled on`，拿到 `cron`（已经换算成 UTC）。
    用 Claude Code 的 `/schedule` 建一个云端定时任务：仓库选用户的 `Cyberbrain-vault` 和 `SteveSunTech/Cyberbrain`，环境选 `cyberbrain`，时间用上面的 `cron`，提示词用 `$XB cloud-prompt` 的输出。
    建好后 `$XB cloud-schedule --trigger-id <任务 id>`，再 `$XB config-set onboarding.cloud '"on"'`，`$XB backup` 推一次（云端要读到这些设置）。
-9. **Mac 自动拉回**：`$XB mac-setup`。它装一个开机小任务：登录 Mac 时和之后每小时从 GitHub 拉一次，有新内容就更新学习站、弹通知；同时关掉旧的对话里自动同步。
+9. **Mac 自动拉回**：先问用户多久拉一次（**一定要问**）：
+   > 云端做完后，你的 Mac 什么时候去 GitHub 把新内容拉回来？开机时一定会拉一次，之后 Mac 开着的话可以隔一阵再拉一次。
+
+   AskUserQuestion：
+   - 开机拉一次，之后每 6 小时一次（推荐）→ `--every-hours 6`
+   - 每 3 小时一次 → `--every-hours 3`
+   - 每 12 小时一次 → `--every-hours 12`
+   - 只在开机时拉 → `--every-hours 0`
+
+   然后 `$XB mac-setup --every-hours <N>`。它装一个开机小任务：按用户选的时间从 GitHub 拉，有新内容就更新学习站、弹通知；同时关掉旧的对话里自动同步。
 10. 汇报："好了。每天 <时间> 云端同步，你打开 Mac 就能在 Obsidian 和学习站看到最新的。"
 
 **接着问周刊**：
@@ -275,6 +284,7 @@ AskUserQuestion 给两个选项：
 | 开启周刊 | `$XB cloud-schedule --weekly on` | 告诉他下一期是哪个周五 |
 | 上次同步怎么样 | `$XB memory`，讲 `recent_runs`，详细的在 `04_System/同步日志.md` | 完整复述 |
 | 现在拉一下最新的 | `$XB mac-pull` | "拉好了。" + 有新内容就讲一句 |
+| 改拉取频率 | 给第 6 步第 9 条的四个选项，`$XB mac-setup --every-hours <N>` | "改好了，以后开机拉一次，之后每 N 小时一次。"（0 就说"只在开机时拉"） |
 
 **能力路由**：
 - 同步 → xbrain-daily

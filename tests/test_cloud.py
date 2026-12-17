@@ -262,7 +262,20 @@ assert out["videos_up"]["uploaded"] == 1 and "01_Sources/X收藏/_raw/media/5009
 
 # LaunchAgent: runs at login and every hour, with the vault set; mac-setup turns the old autosync off
 plist = cloud.launch_agent_plist(mac, "/usr/bin/python3")
-assert "<key>RunAtLoad</key><true/>" in plist and "<integer>3600</integer>" in plist and "mac-pull" in plist and str(mac) in plist
+assert "<key>RunAtLoad</key><true/>" in plist and "<integer>21600</integer>" in plist and "mac-pull" in plist and str(mac) in plist
+only_boot = cloud.launch_agent_plist(mac, "/usr/bin/python3", hours=0)
+assert "RunAtLoad" in only_boot and "StartInterval" not in only_boot, "0 = only at login"
+assert "<integer>10800</integer>" in cloud.launch_agent_plist(mac, "/usr/bin/python3", hours=3)
+r = cloud.mac_setup(mac, install=False, hours=12)
+assert r["pull_hours"] == 12 and load_config(mac)["mac"]["pull_hours"] == 12
+assert cloud.mac_setup(mac, install=False)["pull_hours"] == 12, "a re-install keeps the user's choice"
+try:
+    cloud.mac_setup(mac, install=False, hours=5)
+    raise AssertionError("only the offered choices")
+except SystemExit:
+    pass
+step9 = skill.split("9. **Mac 自动拉回**")[1].split("10.")[0]
+assert "一定要问" in step9 and "6 小时一次（推荐）" in step9 and "只在开机时拉" in step9
 from xbrain import autosync as AS  # noqa: E402
 AS.save_settings({"enabled": True, "weekly": True, "vault": str(mac)})
 cloud.mac_setup(mac, install=False)

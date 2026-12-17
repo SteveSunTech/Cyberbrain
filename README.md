@@ -291,13 +291,13 @@ claude --plugin-dir ~/projects/Cyberbrain
 ```mermaid
 flowchart LR
     cloud["云端定时任务<br/>每天你定的时间（推荐 23:30）"] -->|X 官方接口拉新收藏<br/>打分 · wiki · 周五出周刊| gh["你的 GitHub 私有仓库<br/>文字和图片 · 视频在「发布」附件"]
-    gh -->|登录 Mac 时和之后每小时| mac["你的 Mac<br/>Obsidian · 学习站 · 弹通知"]
+    gh -->|开机时一次，之后每 6 小时（可选）| mac["你的 Mac<br/>Obsidian · 学习站 · 弹通知"]
 ```
 
 - **时间你定**：第一次设置时管家会问你每天几点同步，推荐晚上 11:30。以后说「改同步时间」随时能改。
 - **云端做完整套**：Claude Code 云端定时任务每天跑一次：只用 X 官方接口拉新收藏、下载图片视频、打分、写进 wiki、重建学习站，再把结果推到你的 GitHub 私有仓库。打分用的是你的 Claude 套餐用量。
 - **严格只走 X 接口**：浏览器只在第一次全量搬收藏时用。X 额度用完（402）时，同步停下、不花钱，Mac 上弹通知提醒你充值；充值后下一次定时同步会从断点接着补，不会漏。
-- **Mac 打开时自动拉回**：`xbrain mac-setup` 装一个开机小任务（macOS LaunchAgent），登录时和之后每小时从 GitHub 拉一次。你在 Obsidian 里写的「我的笔记」会先提交，和云端的改动合并，不会被覆盖。有新内容就重建学习站，右上角弹一条通知：新增几条、各等级几条、更新了哪些 wiki、周刊做好没有。
+- **Mac 打开时自动拉回**：`xbrain mac-setup` 装一个开机小任务（macOS LaunchAgent），开机登录时拉一次，之后 Mac 开着每隔几小时再拉一次。间隔由你选：每 3、6（推荐）、12 小时，或者只在开机时拉，以后说「改拉取频率」随时能改。你在 Obsidian 里写的「我的笔记」会先提交，和云端的改动合并，不会被覆盖。有新内容就重建学习站，右上角弹一条通知：新增几条、各等级几条、更新了哪些 wiki、周刊做好没有。
 - **完整记录**：每次同步的详细报告写在 `04_System/同步日志.md`，最新的在最上面。
 - **图片和视频**：图片（几百 MB）和笔记一起进仓库；视频（几 GB，有的单个超过 100MB，Git 放不下）存成仓库「发布」页面的附件，免费，单个最大 2GB。Mac 拉取时自动下载缺的视频。
 - **X 授权**：X 每次刷新授权都会换新的，没法当固定密码存。管家把它加密后放进你的私有仓库，云端和 Mac 共用这一份；解密用的密钥只存在你 Mac 的 `~/.config/xbrain/token_key` 和云端环境的 `XBRAIN_TOKEN_KEY` 里，不进仓库。
@@ -478,7 +478,7 @@ alias xbrain="python3 $PWD/scripts/xbrain_cli.py"
 | `xbrain cloud-prompt` | 云端定时任务的提示词 |
 | `xbrain cloud-run` / `xbrain cloud-finish` | 云端每天跑的两步：同步推送 / 评分后收尾、写同步日志 |
 | `xbrain cloud-token --copy-key` | 把 X 授权加密放进库，密钥复制到剪贴板 |
-| `xbrain mac-setup` / `xbrain mac-pull` | 装 Mac 开机自动拉回 / 马上拉一次 |
+| `xbrain mac-setup [--every-hours 0\|1\|3\|6\|12]` / `xbrain mac-pull` | 装 Mac 自动拉回（开机一次 + 每 N 小时，0 = 只开机）/ 马上拉一次 |
 | `xbrain videos push\|pull` | 视频上传到仓库发布附件 / 下载缺的视频 |
 | `xbrain backup [--setup --remote <地址>]` | 推到 GitHub 私有仓库（文字和图片） |
 | `xbrain config-set <键> <JSON值>` | 改配置，比如 `x.video_quality '"low"'` |
