@@ -137,6 +137,49 @@ def weekly_instruction(root: Path) -> str:
             "做好后告诉用户文件在哪。用户说这期不要了，就告诉他说「取消周刊」可以关掉。")
 
 
+def credits_path(root: Path) -> Path:
+    return meta_dir(root) / "x_credits.json"
+
+
+def note_free_fill(root: Path, bookmarks=False, thread_ids=()):
+    """After a browser capture: drop what it filled from the credits-depleted to-do; clear it when nothing is left."""
+    from .sync import threads_missing_path
+    tp = threads_missing_path(root)
+    left = [i for i in (read_json(tp, []) or []) if i not in set(thread_ids)]
+    write_json(tp, left) if left else tp.unlink(missing_ok=True)
+    c = read_json(credits_path(root), None)
+    if c is None:
+        return
+    if bookmarks:
+        c["bookmarks_blocked"] = False
+    if not left and not c.get("bookmarks_blocked"):
+        credits_path(root).unlink(missing_ok=True)
+        claim_path(root, "free_sync").unlink(missing_ok=True)
+    else:
+        write_json(credits_path(root), c)
+
+
+def free_sync_instruction(root: Path) -> str:
+    from .sync import threads_missing_path
+    cli = f"python3 {CLI}"
+    c = read_json(credits_path(root), {}) or {}
+    missed = len(read_json(threads_missing_path(root), []) or [])
+    what = []
+    if c.get("bookmarks_blocked"):
+        what.append("新收藏没拉下来")
+    if missed:
+        what.append(f"{missed} 条收藏的推文串没抓全")
+    return ("X 接口额度用完了（402 credits depleted），" + ("、".join(what) or "后台同步受影响") + "。"
+            "等用户的事和评分都做完后，用一两句话告诉用户，并给两个办法：去 developer.x.com 充值；或者免费用浏览器补"
+            "（要开着登录了 X 的 Chrome，几分钟到十几分钟）。用户选免费补再动手，不要自己开始：\n"
+            + ("- 新收藏：按 xbrain 技能第 2 步，在 x.com/i/bookmarks 注入 capture_bookmarks.js，"
+               f"`window.__cyberbrain.save()` 后 `{cli} import-capture`。导入按 id 去重，已有的不会重复。\n" if c.get("bookmarks_blocked") else "")
+            + (f"- 推文串：`{cli} thread-candidates` 拿到 [id, 用户名] 列表，在任一 x.com 标签里注入 capture_threads.js，"
+               f"`window.__cbThreads.run(<列表>)`，跑完 `window.__cbThreads.save()`，再 `{cli} import-threads`。\n" if missed else "")
+            + f"补完后有新的待评分收藏就照常评分，最后 `{cli} autoscore-finish`。"
+            "用户想以后都不用接口抓推文串，就 `" + cli + " config-set x.fetch_threads false`。")
+
+
 def session_tasks(root: Path, s: dict) -> str:
     """Work that needs the model, handed to the user's conversation instead of a separately logged-in claude."""
     parts = []
@@ -147,6 +190,8 @@ def session_tasks(root: Path, s: dict) -> str:
     if s.get("weekly") and s.get("score_in", "session") != "background" and weekly_due(root, s):
         if claim_task(root, "weekly", issue=weekly_window(_local_now(root))[2]):
             parts.append(weekly_instruction(root))
+    if credits_path(root).exists() and claim_task(root, "free_sync"):
+        parts.append(free_sync_instruction(root))
     return "\n\n".join(parts)
 
 
@@ -384,6 +429,9 @@ def build_report(root: Path, rec: dict) -> str:
         if rec.get("pending"):
             lines.append(f"- 还有 {rec['pending']} 条没评分" + (f"：{rec['process_error']}" if rec.get("process_error")
                          else "，接下来就在这次对话里评" if rec.get("score_in_session") else ""))
+        if rec.get("credits_depleted"):
+            lines.append("- X 接口额度用完了：" + ("新收藏没拉下来，" if not rec.get("new") else "部分推文串没抓全，")
+                         + "可以去 developer.x.com 充值，也可以在对话里让我用浏览器免费补")
         wiki = root / LAYERS["wiki"]
         start_ts = dt.datetime.fromisoformat(rec["started_at"]).timestamp()
         touched = sorted(p.stem for p in wiki.rglob("*.md") if p.stat().st_mtime >= start_ts)
@@ -418,9 +466,23 @@ def worker(do_sync=True, do_weekly=False):
     try:
         cfg = load_config(root)
         if do_sync:
-            run = sync(root=root)
+            from .x_api import XApiError
+            try:
+                run = sync(root=root)
+            except XApiError as e:
+                if e.status != 402:
+                    raise
+                run = {"new": 0, "bookmarks_blocked": True, "credits_depleted": True}
             rec["new"] = run.get("new", 0)
-            brain.append_log("autosync", f"new={rec['new']} end={run.get('reached_end')}", root)
+            if run.get("credits_depleted"):
+                rec["credits_depleted"] = True
+                write_json(credits_path(root), {"at": _now().isoformat(),
+                                                "bookmarks_blocked": bool(run.get("bookmarks_blocked")),
+                                                "threads_missed": run.get("threads_missed", 0)})
+            else:
+                credits_path(root).unlink(missing_ok=True)
+            brain.append_log("autosync", f"new={rec['new']} end={run.get('reached_end')}"
+                             + (" credits_depleted" if run.get("credits_depleted") else ""), root)
             refetch_media(root)
             items = normalize.all_items(root, cfg.get("since"))
             brain.write_source_notes(items, root)

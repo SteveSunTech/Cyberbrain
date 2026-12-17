@@ -12,7 +12,7 @@ import urllib.request
 from pathlib import Path
 
 from . import x_api
-from .config import layer, load_config, load_state, read_json, save_state, write_json
+from .config import layer, load_config, load_state, meta_dir, read_json, save_state, write_json
 
 STOP_AFTER_KNOWN = 30
 # X's media CDN (pbs.twimg.com / video.twimg.com) returns 403 to Python's default User-Agent.
@@ -179,6 +179,20 @@ def refetch_media(root=None, workers=8):
     return len(todo)
 
 
+def threads_missing_path(root=None):
+    return meta_dir(root) / "threads_missing.json"
+
+
+def mark_threads_missing(ids, root=None):
+    """Bookmarks whose thread could not be fetched (X credits ran out). `thread-candidates` lists them
+    for the free browser capture; `import-threads` fills them."""
+    if not ids:
+        return
+    p = threads_missing_path(root)
+    cur = read_json(p, []) or []
+    write_json(p, cur + [i for i in ids if i not in set(cur)])
+
+
 def sync(full=False, limit=None, root=None, dry_run=False):
     cfg = load_config(root)
     state = load_state(root)
@@ -186,6 +200,7 @@ def sync(full=False, limit=None, root=None, dry_run=False):
     run_id = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
     pages_dir = raw_dir(root) / "api_pages" / run_id
     seen_this_run, new_ids = [], []
+    threads_ok, threads_missed = True, []
     consecutive_known, token, page = 0, None, 0
     while True:
         params = _params({"max_results": "100"})
@@ -212,10 +227,18 @@ def sync(full=False, limit=None, root=None, dry_run=False):
                 continue
             b = _bundle(post, includes, "api")
             if cfg["x"].get("fetch_threads"):
-                try:
-                    fetch_thread(b)
-                except x_api.XApiError as e:
-                    print(f"  线程抓取失败 {pid}: {e}")
+                if not threads_ok:
+                    threads_missed.append(pid)
+                else:
+                    try:
+                        fetch_thread(b)
+                    except x_api.XApiError as e:
+                        if e.status == 402:      # credits depleted: stop paying calls, browser fills these for free
+                            threads_ok = False
+                            threads_missed.append(pid)
+                            print("  X 接口额度用完了，这次不再抓推文串，之后可以用浏览器免费补")
+                        else:
+                            print(f"  线程抓取失败 {pid}: {e}")
             if cfg["x"].get("download_media"):
                 b["local_media"] = download_media(b, root)
             write_json(bundle_path(pid, root), b)
@@ -237,8 +260,10 @@ def sync(full=False, limit=None, root=None, dry_run=False):
         state["order"] = new_ids + old
     run = {"run_id": run_id, "at": _now(), "mode": "full" if full else "incremental",
            "pages": page, "seen": len(seen_this_run), "new": len(new_ids),
-           "reached_end": token is None}
+           "reached_end": token is None,
+           "credits_depleted": not threads_ok, "threads_missed": len(threads_missed)}
     if not dry_run:
+        mark_threads_missing(threads_missed, root)
         state["runs"].append(run)
         save_state(state, root)
         cfg["sync"]["last_run"] = run["at"]
