@@ -93,7 +93,7 @@ for bad in [lambda: tokenstore.decrypt(blob, "wrong"),
 write_json(token_path(), {"access_token": "a", "refresh_token": "r1", "client_id": "c", "obtained_at": 0, "expires_in": 0},
            private=True)
 r = tokenstore.export_to_vault(V)
-assert (V / ".xbrain/x_token.enc").exists() and "r1" not in (V / ".xbrain/x_token.enc").read_text()
+assert (V / ".xbrain/x_token.enc").exists() and "refresh_token" not in (V / ".xbrain/x_token.enc").read_text()
 # cloud: key from the environment, token from the vault; a refresh writes the new (rotated) token back into the vault
 os.environ["XBRAIN_TOKEN_KEY"] = tokenstore.key_path().read_text()
 token_path().unlink()
@@ -193,7 +193,8 @@ BOOKMARKS[:0] = [post(8)]
 dep = cloud.cloud_run(V)
 assert dep["credits_depleted"] and dep["new"] == 0 and not dep.get("error"), dep
 assert "充值" in cloud.summary_line(V, dep) and "浏览器" not in cloud.report(V, dep)
-cloud.cloud_finish(V, dep["id"])
+dep_fin = cloud.cloud_finish(V, dep["id"])
+assert dep_fin["wiki_touched"] == [], "a rebuild that changes nothing lists no wiki pages (git, not file times)"
 assert cloud.butler_memory(V)["credits_depleted"]
 CREDITS["left"] = True
 again = cloud.cloud_run(V)
@@ -259,6 +260,18 @@ def fake_dl(bundle, root=None):
 S.download_media = fake_dl
 out = cloud.mac_pull(mac)
 assert out["videos_up"]["uploaded"] == 1 and "01_Sources/X收藏/_raw/media/5009/00_7_1.mp4" in videos.load_manifest(mac), out
+
+# self-check: a video that is only on GitHub is fine; one neither here nor there is a warning, not an error
+from xbrain import check as CK  # noqa: E402
+(mac / "01_Sources/X收藏/_raw/media/5005/01_b.mp4").unlink()
+c = CK.run(mac)
+assert not any("01_b.mp4" in e["detail"] for e in c["errors"] + c["warnings"]), c
+b = json.loads((mac / "01_Sources/X收藏/_raw/posts/5008.json").read_text())
+b["media"] = [{"media_key": "9_9", "type": "video"}]
+b["local_media"] = ["01_Sources/X收藏/_raw/media/5008/00_9_9.mp4"]
+(mac / "01_Sources/X收藏/_raw/posts/5008.json").write_text(json.dumps(b))
+c = CK.run(mac)
+assert not any("00_9_9" in e["detail"] for e in c["errors"]) and any("00_9_9" in w["detail"] for w in c["warnings"]), c
 
 # LaunchAgent: runs at login and every hour, with the vault set; mac-setup turns the old autosync off
 plist = cloud.launch_agent_plist(mac, "/usr/bin/python3")

@@ -276,6 +276,7 @@ def cloud_run(root: Path) -> dict:
     from .autosync import credits_path
     rec = {"id": _now().strftime("%Y%m%dT%H%M%SZ-") + os.urandom(3).hex(),   # unique even for two runs in one second
            "started_at": _now().isoformat(), "where": "cloud", "status": "running"}
+    rec["start_commit"] = _git(root, "rev-parse", "HEAD").stdout.strip()
     save_run(root, rec)
     try:
         cfg = load_config(root)
@@ -332,6 +333,19 @@ def next_steps(rec: dict) -> str:
     return "\n".join(f"{i}. {s}" for i, s in enumerate(steps, 1))
 
 
+def wiki_changed(root: Path, rec: dict) -> list:
+    """Wiki pages whose content changed in this run. By git, not file times: a fresh cloud checkout and the
+    rebuild touch every file without changing it."""
+    wiki = LAYERS["wiki"]
+    base = rec.get("start_commit")
+    if base and _git(root, "cat-file", "-e", base).returncode == 0:
+        out = _git(root, "-c", "core.quotepath=off", "diff", "--name-only", base, "--", wiki).stdout.splitlines()
+        out += _git(root, "-c", "core.quotepath=off", "ls-files", "--others", "--exclude-standard", "--", wiki).stdout.splitlines()
+        return sorted({Path(p).stem for p in out if p.endswith(".md")})
+    start_ts = dt.datetime.fromisoformat(rec["started_at"]).timestamp()
+    return sorted(p.stem for p in (root / wiki).rglob("*.md") if p.stat().st_mtime >= start_ts)
+
+
 def cloud_finish(root: Path, run_id: str | None = None) -> dict:
     from . import brain, check, normalize, site
     runs = load_runs(root)
@@ -350,8 +364,7 @@ def cloud_finish(root: Path, run_id: str | None = None) -> dict:
     rec["top"] = [{"title": j["title"], "grade": j["grade"], "total": j["total"]}
                   for j in sorted(js, key=lambda j: -j["total"])[:3] if j["grade"] in "SA"]
     rec["pending"] = sum(1 for it in items if not brain.get_judgment(it["id"], root))
-    start_ts = dt.datetime.fromisoformat(rec["started_at"]).timestamp()
-    rec["wiki_touched"] = sorted(p.stem for p in (root / LAYERS["wiki"]).rglob("*.md") if p.stat().st_mtime >= start_ts)
+    rec["wiki_touched"] = wiki_changed(root, rec)
     if rec.get("weekly_issue"):
         f = layer("outputs", root) / "03_周刊" / f"{rec['weekly_issue']}.html"
         if f.exists():
@@ -420,50 +433,69 @@ def notify(title: str, text: str):
     return True
 
 
-def mac_pull(root: Path) -> dict:
-    """Run by the LaunchAgent at login and every few hours, and by the 管家 on /xbrain. Quiet when nothing is new."""
+def _take_lock(lock: Path) -> bool:
+    if lock.exists():
+        try:
+            os.kill(int(lock.read_text().split()[0]), 0)
+            return False                       # held by a live process
+        except (ValueError, ProcessLookupError, IndexError):
+            pass                               # stale
+        except PermissionError:
+            return False
+    lock.write_text(str(os.getpid()))
+    return True
+
+
+def mac_pull(root: Path, with_videos: bool = True) -> dict:
+    """Run by the LaunchAgent at login and every few hours, and by the 管家 each time /xbrain is called.
+    Text, scores and the site come first and fast; videos (can take hours) run after, under their own lock,
+    so a long upload never keeps the newest notes and scores from reaching the Mac."""
     from . import brain, normalize, site, videos
     from .backup import run as commit_push
     from .sync import refetch_media
     meta = meta_dir(root)
-    lock = meta / "mac_pull.lock"
-    if lock.exists():
-        try:
-            pid = int(lock.read_text().split()[0])
-            os.kill(pid, 0)
-            return {"busy": True}
-        except (ValueError, ProcessLookupError, IndexError):
-            pass
-        except PermissionError:
-            return {"busy": True}
-    lock.write_text(str(os.getpid()))
+    if not (root / ".git").exists() or not _origin(root):
+        return {"skipped": "库还没有连到 GitHub"}
     out = {}
-    try:
-        if not (root / ".git").exists() or not _origin(root):
-            return {"skipped": "库还没有连到 GitHub"}
-        out["pull"] = _pull(root)
-        out["videos_down"] = videos.pull(root)
-        healed = heal_missing_media(root)
-        if healed:
-            refetch_media(root)
-        out["videos_up"] = videos.push(root)
-        if out["pull"].get("changed") or out["videos_down"]["downloaded"] or healed:
-            cfg = load_config(root)
-            site.build_site(normalize.all_items(root, cfg.get("since")), root)
-        if out["videos_up"]["uploaded"] or healed:
-            commit_push(root, "mac: videos")
-        seen = load_seen()
-        new = [r for r in load_runs(root) if r.get("status") == "done" and r["id"] not in seen["notified"]]
-        if new:
-            last = new[-1]
-            text = summary_line(root, last) + (f"（另有 {len(new) - 1} 次同步，详情见同步日志）" if len(new) > 1 else "")
-            notify("赛博大脑-X收藏管家", text)
-            seen["notified"] += [r["id"] for r in new]
-            save_seen(seen)
-            out["notified"] = text
-        brain.append_log("mac-pull", json.dumps({k: v for k, v in out.items() if k != "pull"}, ensure_ascii=False)[:300], root)
-    finally:
-        lock.unlink(missing_ok=True)
+    lock = meta / "mac_pull.lock"
+    if not _take_lock(lock):
+        out["busy"] = True
+    else:
+        try:
+            out["pull"] = _pull(root)
+            if out["pull"].get("changed") or not (layer("outputs", root) / "site" / "index.html").exists():
+                cfg = load_config(root)
+                site.build_site(normalize.all_items(root, cfg.get("since")), root)
+                out["site_rebuilt"] = True
+            seen = load_seen()
+            new = [r for r in load_runs(root) if r.get("status") == "done" and r["id"] not in seen["notified"]]
+            if new:
+                last = new[-1]
+                text = summary_line(root, last) + (f"（另有 {len(new) - 1} 次同步，详情见同步日志）" if len(new) > 1 else "")
+                notify("赛博大脑-X收藏管家", text)
+                seen["notified"] += [r["id"] for r in new]
+                save_seen(seen)
+                out["notified"] = text
+        finally:
+            lock.unlink(missing_ok=True)
+    vlock = meta / "videos.lock"
+    if with_videos and _take_lock(vlock):
+        try:
+            out["videos_down"] = videos.pull(root)
+            healed = heal_missing_media(root)
+            if healed:
+                refetch_media(root)
+            out["videos_up"] = videos.push(root)
+            if out["videos_down"]["downloaded"] or healed:
+                cfg = load_config(root)
+                site.build_site(normalize.all_items(root, cfg.get("since")), root)
+            if out["videos_up"]["uploaded"] or healed:
+                commit_push(root, "mac: videos")
+        finally:
+            vlock.unlink(missing_ok=True)
+    elif with_videos:
+        out["videos"] = "另一个视频任务正在跑"
+    brain.append_log("mac-pull", json.dumps({k: v for k, v in out.items() if k != "pull"}, ensure_ascii=False)[:300], root)
     return out
 
 
