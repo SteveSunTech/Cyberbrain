@@ -85,12 +85,14 @@ def login(client_id: str, port: int = 8765) -> dict:
     }, client_id)
     tok["obtained_at"] = int(time.time())
     tok["client_id"] = client_id
-    write_json(token_path(), tok, private=True)
+    from . import tokenstore
+    tokenstore.save(tok)
     return tok
 
 
 def _token() -> dict:
-    tok = read_json(token_path())
+    from . import tokenstore
+    tok = tokenstore.load()
     if not tok:
         raise SystemExit("还没有登录 X。先运行: xbrain x-login")
     if time.time() > tok["obtained_at"] + tok.get("expires_in", 7200) - 120:
@@ -100,7 +102,7 @@ def _token() -> dict:
         new["obtained_at"] = int(time.time())
         new["client_id"] = tok["client_id"]
         new.setdefault("refresh_token", tok["refresh_token"])
-        write_json(token_path(), new, private=True)
+        tokenstore.save(new)
         tok = new
     return tok
 

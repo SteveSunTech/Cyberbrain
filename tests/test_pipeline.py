@@ -294,16 +294,18 @@ _w = AS.weekly_window(_dt.datetime(2026, 12, 14, 9, 0, tzinfo=_tz))       # Mond
 assert str(_w[1]) == "2026-12-11", _w
 cli.main(["weekly-data", "--from", "2026-12-05", "--to", "2026-12-11"])
 
-# backup: text to a private git remote, media and big exports stay out
+# backup: text and images to a private git remote, videos and big exports stay out
 import subprocess as _sp2
 _v = __import__("pathlib").Path(os.environ["XBRAIN_VAULT"])
 _bare = tmp / "backup.git"
 _sp2.run(["git", "init", "-q", "--bare", "-b", "main", str(_bare)], check=True)
 (_v / "01_Sources/X收藏/_raw/media/1").mkdir(parents=True, exist_ok=True)
 (_v / "01_Sources/X收藏/_raw/media/1/a.jpg").write_bytes(b"x")
+(_v / "01_Sources/X收藏/_raw/media/1/b.mp4").write_bytes(b"x")
 cli.main(["backup", "--setup", "--remote", str(_bare)])
 _files = _sp2.run(["git", "--git-dir", str(_bare), "ls-tree", "-r", "--name-only", "main"], capture_output=True, text=True).stdout
-assert "AGENTS.md" in _files and "_raw/media" not in _files and "00_Inbox/cyberbrain" not in _files, _files[:300]
+assert "AGENTS.md" in _files and "00_Inbox/cyberbrain" not in _files, _files[:300]
+assert "_raw/media/1/a.jpg" in _files and "b.mp4" not in _files, "images go into git, videos go to release attachments"
 
 # auto-process: headless claude is called with vault-only permissions
 from xbrain import autosync as AS2

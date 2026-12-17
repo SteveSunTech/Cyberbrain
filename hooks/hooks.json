@@ -1,23 +1,4 @@
 {
-  "description": "Cyberbrain: on Claude start, check whether a sync, scoring or the Friday digest is due and hand it to the conversation, where the 管家 does it in front of the user. Starts no background process unless background mode is chosen.",
-  "hooks": {
-    "SessionStart": [
-      {
-        "matcher": "startup",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/xbrain_cli.py\" autosync-run",
-            "timeout": 15
-          },
-          {
-            "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/xbrain_cli.py\" autosync-watch",
-            "asyncRewake": true,
-            "timeout": 14400
-          }
-        ]
-      }
-    ]
-  }
+  "description": "Cyberbrain adds no hooks: the 管家 appears only when the user types /xbrain, so other Claude conversations are never interrupted. Daily sync runs as a cloud scheduled task; the Mac pulls the results with a LaunchAgent (xbrain mac-setup).",
+  "hooks": {}
 }
