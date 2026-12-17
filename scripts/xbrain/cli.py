@@ -636,7 +636,7 @@ def cmd_mac_pull(a):
 
 def cmd_mac_setup(a):
     from . import cloud
-    print(json.dumps(cloud.mac_setup(vault_root(), install=not a.dry_run), ensure_ascii=False))
+    print(json.dumps(cloud.mac_setup(vault_root(), install=not a.dry_run, hours=a.every_hours), ensure_ascii=False))
 
 
 def cmd_videos(a):
@@ -705,7 +705,8 @@ def main(argv=None):
     s.add_parser("cloud-prompt").set_defaults(f=cmd_cloud_prompt)
     x = s.add_parser("cloud-token"); x.add_argument("--copy-key", action="store_true"); x.set_defaults(f=cmd_cloud_token)
     s.add_parser("mac-pull").set_defaults(f=cmd_mac_pull)
-    x = s.add_parser("mac-setup"); x.add_argument("--dry-run", action="store_true"); x.set_defaults(f=cmd_mac_setup)
+    x = s.add_parser("mac-setup"); x.add_argument("--dry-run", action="store_true")
+    x.add_argument("--every-hours", type=int, help="开机拉一次之后每隔几小时再拉：0/1/3/6/12，0 = 只在开机时"); x.set_defaults(f=cmd_mac_setup)
     x = s.add_parser("videos"); x.add_argument("action", choices=["push", "pull"]); x.add_argument("--limit", type=int)
     x.set_defaults(f=cmd_videos)
     a = p.parse_args(argv)

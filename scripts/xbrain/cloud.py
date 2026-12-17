@@ -29,6 +29,8 @@ CLI = PLUGIN_ROOT / "scripts" / "xbrain_cli.py"
 KEEP_RUNS = 60
 DEFAULT_TIME = "23:30"
 LAUNCH_LABEL = "com.cyberbrain.pull"
+DEFAULT_PULL_HOURS = 6       # pull at login, then every 6 hours while the Mac is on; 0 = only at login
+PULL_CHOICES = (0, 1, 3, 6, 12)
 
 
 def _now():
@@ -419,7 +421,7 @@ def notify(title: str, text: str):
 
 
 def mac_pull(root: Path) -> dict:
-    """Run by the LaunchAgent at login and every hour, and by the 管家 on /xbrain. Quiet when nothing is new."""
+    """Run by the LaunchAgent at login and every few hours, and by the 管家 on /xbrain. Quiet when nothing is new."""
     from . import brain, normalize, site, videos
     from .backup import run as commit_push
     from .sync import refetch_media
@@ -469,9 +471,10 @@ def launch_agent_path() -> Path:
     return Path.home() / "Library" / "LaunchAgents" / f"{LAUNCH_LABEL}.plist"
 
 
-def launch_agent_plist(root: Path, python: str = sys.executable) -> str:
+def launch_agent_plist(root: Path, python: str = sys.executable, hours: int = DEFAULT_PULL_HOURS) -> str:
     log = meta_dir(root) / "mac_pull.log"
     path = os.pathsep.join(["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", str(Path.home() / ".local/bin")])
+    interval = f"  <key>StartInterval</key><integer>{int(hours) * 3600}</integer>\n" if hours else ""
     return f"""<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -482,26 +485,35 @@ def launch_agent_plist(root: Path, python: str = sys.executable) -> str:
   <key>EnvironmentVariables</key>
   <dict><key>XBRAIN_VAULT</key><string>{root}</string><key>PATH</key><string>{path}</string></dict>
   <key>RunAtLoad</key><true/>
-  <key>StartInterval</key><integer>3600</integer>
-  <key>StandardOutPath</key><string>{log}</string>
+{interval}  <key>StandardOutPath</key><string>{log}</string>
   <key>StandardErrorPath</key><string>{log}</string>
 </dict>
 </plist>
 """
 
 
-def mac_setup(root: Path, install: bool = True) -> dict:
-    """Install the LaunchAgent and switch off the old in-conversation autosync (the cloud does it now)."""
+def mac_setup(root: Path, install: bool = True, hours: int | None = None) -> dict:
+    """Install the LaunchAgent and switch off the old in-conversation autosync (the cloud does it now).
+    `hours`: pull at login, then every N hours while the Mac is on (0 = only at login). The user picks it;
+    kept in the vault config (mac.pull_hours) so a re-install keeps the choice."""
+    cfg = load_config(root)
+    if hours is None:
+        hours = (cfg.get("mac") or {}).get("pull_hours", DEFAULT_PULL_HOURS)
+    if hours not in PULL_CHOICES:
+        raise SystemExit(f"拉取间隔只能是 {PULL_CHOICES} 小时之一（0 = 只在开机时）")
+    cfg.setdefault("mac", {})["pull_hours"] = hours
+    save_config(cfg, root)
     from . import autosync
     s = autosync.load_settings()
     s["enabled"], s["weekly"] = False, False
     s["vault"] = str(root)
     autosync.save_settings(s)
     p = launch_agent_path()
-    out = {"plist": str(p), "old_autosync": "off"}
+    out = {"plist": str(p), "old_autosync": "off", "pull_hours": hours,
+           "pull": "只在开机时" if not hours else f"开机时一次，之后 Mac 开着每 {hours} 小时一次"}
     if install:
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(launch_agent_plist(root), encoding="utf-8")
+        p.write_text(launch_agent_plist(root, hours=hours), encoding="utf-8")
         uid = os.getuid()
         subprocess.run(["launchctl", "bootout", f"gui/{uid}", str(p)], capture_output=True)
         r = subprocess.run(["launchctl", "bootstrap", f"gui/{uid}", str(p)], capture_output=True, text=True)
