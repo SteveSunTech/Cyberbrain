@@ -8,7 +8,7 @@
 
 **一个 Claude Code 插件。装好后，管家「赛博大脑-X收藏管家」带你把 X 上的全部收藏搬进本地 Obsidian 知识库，逐条打分分类，写成互相链接的 wiki，生成一个能筛能搜的学习站，再从里面帮你写小红书、LinkedIn、X 的内容。**
 
-![version](https://img.shields.io/badge/version-0.7.0-blue?style=flat-square)
+![version](https://img.shields.io/badge/version-0.7.1-blue?style=flat-square)
 ![Claude Code plugin](https://img.shields.io/badge/Claude%20Code-plugin-blueviolet?style=flat-square)
 ![Python](https://img.shields.io/badge/Python-3.9%2B%20%C2%B7%20%E5%8F%AA%E7%94%A8%E6%A0%87%E5%87%86%E5%BA%93-green?style=flat-square)
 ![macOS](https://img.shields.io/badge/%E5%B7%B2%E6%B5%8B%E8%AF%95-macOS-lightgrey?style=flat-square)
@@ -292,6 +292,7 @@ claude --plugin-dir ~/projects/Cyberbrain
 - **打分在对话里做**：有没评分的收藏时，管家会在这次对话里接着做：用 `xbrain-score` 技能打分（多的话派 `xbrain-scorer` 子 agent 并行），B 级以上写进 wiki，最后 `xbrain autoscore-finish` 重建学习站、自检、备份，再告诉你新增几条、各等级几条、值得看哪几条、改了哪些 wiki 页。你是来做别的事的话，它先做你的事。说「先别评」就跳过这一次。
 - 用的就是你正在用的 Claude，**不需要另外登录终端里的 `claude`**。同时开两个窗口，只有一个会去评。中途关掉，下次打开从剩下的接着评。
 - 想让它完全在后台评（不占对话）：`xbrain autosync status --score-in background`。这条路线用终端里的 `claude -p`，要先在终端运行一次 `claude auth login`（它和桌面 app 分开登录），并且只能运行 `xbrain` 命令、只能改知识库里的文件。改回来：`--score-in session`。
+- **X 接口额度用完了也不会卡住**：后台碰到 402（credits depleted）就停止再花钱，记下哪些没拉到。下次对话时管家告诉你，给两个办法：去 developer.x.com 充值，或者免费用浏览器补（开着登录了 X 的 Chrome，管家用 `capture_bookmarks.js` 拉新收藏、用 `capture_threads.js` 补推文串）。你选了它才动手。
 - **电脑关机或 Claude 没开的时候不会跑**。下次打开时，增量同步会把这段时间的新收藏一次补齐，不会漏。
 - 间隔可以改，比如改成 12 小时：`xbrain autosync on --min-hours 12`。
 

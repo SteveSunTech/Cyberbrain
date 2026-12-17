@@ -315,6 +315,45 @@ assert _n["thread"] == ["part 2: method one", "part 3: method two"], _n["thread"
 assert any(m["remote"] == "https://example.invalid/t.jpg" for m in _n["media"])
 assert "[线程 2] part 2: method one" in normalize.as_reading_text(_n)
 
+# X credits run out: threads stop at the first 402, the to-do is recorded, the next conversation offers the free browser route
+_st = json.loads((_v / ".xbrain/sync_state.json").read_text())
+def _get402(path, params=None, retries=5):
+    if "search" in path:
+        _get402.n += 1
+        raise x_api.XApiError(402, '{"title":"CreditsDepleted"}')
+    return fake_get(path, params)
+_get402.n = 0
+x_api.get = _get402
+BOOKMARKS[:] = [post(i) for i in (403, 402, 401)] + BOOKMARKS
+r = S.sync()
+assert r["new"] == 3 and r["credits_depleted"] and r["threads_missed"] == 3 and _get402.n == 1, (r, _get402.n)
+assert json.loads(S.threads_missing_path().read_text()) == ["1403", "1402", "1401"]
+_tc = __import__("io").StringIO()
+with __import__("contextlib").redirect_stdout(_tc):
+    cli.main(["thread-candidates"])
+assert ["1403", "alice"] in json.loads(_tc.getvalue()), _tc.getvalue()
+# worker: a 402 on the bookmarks list itself is not a crash; it records the blocked sync
+import xbrain.sync as _xs2, xbrain.serve as _xsv2
+_saved2 = (_xs2.sync, _xs2.refetch_media, _xsv2.ensure)
+def _sync402(root=None): raise x_api.XApiError(402, "credits depleted")
+_xs2.sync, _xs2.refetch_media, _xsv2.ensure = _sync402, (lambda root=None: 0), (lambda root=None: {"url": "http://localhost:8080/"})
+AS2.worker(do_sync=True)
+_last = _j.loads((_v / ".xbrain/autosync_last.json").read_text())
+assert not _last.get("error") and _last.get("credits_depleted") and "X 接口额度用完了" in _last["report"], _last
+assert _j.loads(AS2.credits_path(_v).read_text())["bookmarks_blocked"]
+_xs2.sync, _xs2.refetch_media, _xsv2.ensure = _saved2
+_ins = AS2.session_tasks(_v, AS2.load_settings())
+assert "developer.x.com" in _ins and "capture_bookmarks.js" in _ins and "3 条收藏的推文串没抓全" in _ins and "capture_threads.js" in _ins, _ins
+assert "capture_threads" not in AS2.session_tasks(_v, AS2.load_settings()), "asked once per window"
+AS2.release_scoring(_v)
+# browser capture fills it: the to-do shrinks, then clears
+(tmp / "cyberbrain-threads-c.json").write_text(json.dumps({"1403": [_gt("1403", "root", reply_to=None, conv="1403"), _gt("14031", "part 2", conv="1403")]}))
+cli.main(["import-threads", str(tmp / "cyberbrain-threads-c.json"), "--no-media"])
+assert json.loads(S.threads_missing_path().read_text()) == ["1402", "1401"]
+AS2.note_free_fill(_v, bookmarks=True, thread_ids={"1402", "1401"})
+assert not AS2.credits_path(_v).exists() and not S.threads_missing_path().exists() and not AS2.claim_path(_v, "free_sync").exists()
+x_api.get = fake_get
+
 # vault health check + golden set
 from xbrain import check as _check
 cli.main(["build"])

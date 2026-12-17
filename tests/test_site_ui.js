@@ -78,7 +78,8 @@ if (!file) { console.error('usage: node tests/test_site_ui.js <site/index.html>'
   check(await page.locator('#reader[open]').count() === 0, 'Escape closes the reader');
 
   // "/" focuses search when not typing
-  await page.locator('body').click({ position: { x: 5, y: 5 } });
+  // blur instead of clicking a corner: on macOS the click can land before the reader's close finishes
+  await page.evaluate(() => document.activeElement && document.activeElement.blur && document.activeElement.blur());
   await page.keyboard.press('/'); await settle();
   check(await page.evaluate(() => document.activeElement && document.activeElement.id === 'q'), '"/" focuses the search box');
 

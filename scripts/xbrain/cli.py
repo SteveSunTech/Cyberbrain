@@ -213,16 +213,20 @@ def cmd_import_capture(a):
     limit = a.limit or int(os.environ.get("XBRAIN_TRIAL_LIMIT") or 0) or None
     r = import_file(dst, root, limit=limit)
     brain.append_log("import-capture", f"{dst.name} added={r['added']} enriched={r['enriched']}")
+    from . import autosync
+    autosync.note_free_fill(root, bookmarks=True)
     print(json.dumps({"file": str(dst.relative_to(root)), **r}, ensure_ascii=False))
 
 
 def cmd_thread_candidates(a):
     """[[status_id, username], ...] for bookmarks whose thread is missing (for capture_threads.js)."""
+    from .sync import threads_missing_path
     root = vault_root()
+    missed = set(read_json(threads_missing_path(root), []) or [])
     out = []
     for it in normalize.all_items(root):
         j = brain.get_judgment(it["id"], root) or {}
-        if "推文串缺失" in _rescore_reason(it, j):
+        if (it["id"] in missed and not it["thread"]) or "推文串缺失" in _rescore_reason(it, j):
             sid = it["url"].rsplit("/", 1)[-1]
             out.append([sid, it["author"]["username"] or "i"])
     print(json.dumps(out, ensure_ascii=False))
@@ -245,6 +249,12 @@ def cmd_import_threads(a):
     if src.resolve() != dst.resolve():
         shutil.move(str(src), dst)
     r = import_threads(dst, root)
+    from . import autosync
+    done = set(r["ids"]) | set(r["no_thread"])
+    for it in normalize.all_items(root):          # retweets are captured under the original's status id
+        if it["url"].rsplit("/", 1)[-1] in done:
+            done.add(it["id"])
+    autosync.note_free_fill(root, thread_ids=done)
     r["media_downloaded_for"] = refetch_media() if r["new_media"] and not a.no_media else 0
     brain.append_log("import-threads", f"{dst.name} filled={r['filled']} new_media={r['new_media']}")
     print(json.dumps(r, ensure_ascii=False))
