@@ -65,9 +65,16 @@ def run(root: Path | None = None) -> dict:
         err("source_note", f"{len(missing_notes)} 条评过分但笔记文件不见了（例如 {missing_notes[:3]}）")
 
     # 3. local media files exist
-    gone = [(it["id"], m["local"]) for it in items for m in it["media"] if m.get("local") and not (root / m["local"]).exists()]
-    if gone:
-        err("media", f"{len(gone)} 个本地媒体文件不存在（例如 {gone[0][1]}）")
+    from .videos import VIDEO_EXT, load_manifest
+    on_github = load_manifest(root)          # videos kept as GitHub release attachments count as stored
+    gone = [(it["id"], m["local"]) for it in items for m in it["media"]
+            if m.get("local") and not (root / m["local"]).exists() and m["local"] not in on_github]
+    vids = [g for g in gone if Path(g[1]).suffix.lower() in VIDEO_EXT]
+    imgs = [g for g in gone if g not in vids]
+    if imgs:
+        err("media", f"{len(imgs)} 个本地图片文件不存在（例如 {imgs[0][1]}）")
+    if vids:
+        warn("videos", f"{len(vids)} 个视频还没存到 GitHub，Mac 下次拉取时会从 X 补下载再上传（例如 {vids[0][1]}）")
 
     # 4. wiki: every topic has a page, every [[link]] resolves, 我的笔记 kept
     wiki = layer("wiki", root)

@@ -79,7 +79,7 @@ export XBRAIN_VAULT="<库路径>"                         # 每条命令前都�
 
 ## 每次被唤起（/xbrain）
 
-第一件事永远是读记忆：`$XB memory`。按 `mode` 开场，**严格照 `rules` 做**：
+第一件事：在 Mac 上先拉一次云端的最新结果 `$XB mac-pull --no-videos`（几秒钟，库没连 GitHub 时自动跳过），再读记忆：`$XB memory`。这样用户看到的评分、学习站和同步汇报都是最新的。按 `mode` 开场，**严格照 `rules` 做**：
 
 - `first_time`：从来没做过全量同步。走下面的「首次引导」，从第 0 步开始。
 - `resume_setup`：全量同步已经做过，引导还没走完。先说一句"上次我们做到第 N 步「…」，接着来"，从 `onboarding_step` 对应的那一步继续。**不重做第 2 步。**

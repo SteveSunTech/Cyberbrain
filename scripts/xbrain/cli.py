@@ -631,7 +631,7 @@ def cmd_cloud_token(a):
 
 def cmd_mac_pull(a):
     from . import cloud
-    print(json.dumps(cloud.mac_pull(vault_root()), ensure_ascii=False))
+    print(json.dumps(cloud.mac_pull(vault_root(), with_videos=not a.no_videos), ensure_ascii=False))
 
 
 def cmd_mac_setup(a):
@@ -704,7 +704,8 @@ def main(argv=None):
     x.add_argument("--trigger-id"); x.add_argument("--enabled", choices=["on", "off"]); x.set_defaults(f=cmd_cloud_schedule)
     s.add_parser("cloud-prompt").set_defaults(f=cmd_cloud_prompt)
     x = s.add_parser("cloud-token"); x.add_argument("--copy-key", action="store_true"); x.set_defaults(f=cmd_cloud_token)
-    s.add_parser("mac-pull").set_defaults(f=cmd_mac_pull)
+    x = s.add_parser("mac-pull"); x.add_argument("--no-videos", action="store_true", help="只拉文字、评分和学习站，视频留给后台")
+    x.set_defaults(f=cmd_mac_pull)
     x = s.add_parser("mac-setup"); x.add_argument("--dry-run", action="store_true")
     x.add_argument("--every-hours", type=int, help="开机拉一次之后每隔几小时再拉：0/1/3/6/12，0 = 只在开机时"); x.set_defaults(f=cmd_mac_setup)
     x = s.add_parser("videos"); x.add_argument("action", choices=["push", "pull"]); x.add_argument("--limit", type=int)
