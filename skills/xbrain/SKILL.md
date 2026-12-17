@@ -217,11 +217,11 @@ AskUserQuestion（**一定要问，不能自己定时间**）：
    - 已经有仓库的（比如以前做过备份）：只跑 `$XB backup --setup` 更新规则（图片从此也进仓库），再 `$XB backup`。
 5. **视频存进 GitHub**：`$XB videos push`，用后台方式跑（几 GB 要一阵子），不等它。告诉用户"视频在上传到你仓库的「发布」页面，不影响别的"。
 6. **把 X 授权交给云端**：`$XB cloud-token --copy-key`。它把授权加密放进仓库，把解密用的密钥复制到剪贴板。**不要把密钥打在对话里。** 然后 `$XB backup` 推一次。
-7. **云端环境**：带用户打开 https://claude.ai/code ，新建一个环境（名字 `cyberbrain`）：
-   - 网络：选自定义，加上 `api.x.com`、`pbs.twimg.com`、`video.twimg.com`（GitHub 默认就能连）
-   - 环境变量：`XBRAIN_TOKEN_KEY=`，等号后面粘贴剪贴板里的密钥
+7. **云端环境**：定时任务每次在项目里开一个新对话，用项目默认的云端环境（Default）。
+   - 网络：默认环境要能连 `api.x.com`、`pbs.twimg.com`、`video.twimg.com`。有修改云端环境的工具就直接提（会弹一个确认框，用户点同意）；没有就带用户在 https://claude.ai/code 的环境设置里加上。
+   - 密钥：这是唯一要用户亲手做的一步，管家没法代存。带用户打开 https://claude.ai/code 的环境设置，编辑 Default 的环境变量，加一行 `XBRAIN_TOKEN_KEY=` 后直接粘贴（⌘V）。剪贴板被覆盖了就运行 `cat ~/.config/xbrain/token_key | pbcopy` 再复制一次。
 8. **定时任务**：`$XB cloud-schedule --time <HH:MM> --enabled on`，拿到 `cron`（已经换算成 UTC）。
-   用 Claude Code 的 `/schedule` 建一个云端定时任务：仓库选用户的 `Cyberbrain-vault` 和 `SteveSunTech/Cyberbrain`，环境选 `cyberbrain`，时间用上面的 `cron`，提示词用 `$XB cloud-prompt` 的输出。
+   用 Claude Code 的 `/schedule` 建一个云端定时任务：仓库选用户的 `Cyberbrain-vault` 和 `SteveSunTech/Cyberbrain`，时间写成 `CRON_TZ=<用户时区> <分> <时> * * *`（不受夏令时影响；不支持 CRON_TZ 时用上面换算好的 UTC `cron`），提示词用 `$XB cloud-prompt` 的输出。
    建好后 `$XB cloud-schedule --trigger-id <任务 id>`，再 `$XB config-set onboarding.cloud '"on"'`，`$XB backup` 推一次（云端要读到这些设置）。
 9. **Mac 自动拉回**：先问用户多久拉一次（**一定要问**）：
    > 云端做完后，你的 Mac 什么时候去 GitHub 把新内容拉回来？开机时一定会拉一次，之后 Mac 开着的话可以隔一阵再拉一次。
