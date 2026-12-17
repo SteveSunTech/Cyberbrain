@@ -23,6 +23,14 @@ cd <库的路径> && XBRAIN_VAULT=<库的路径> python3 <插件的路径>/scrip
    - 周五：按 `skills/xbrain-weekly/SKILL.md` 出本周周刊，文风严格按库里的 `04_System/写作风格.md`。
    - 批量 JSON 写到 /tmp/xbrain-<随机>.json。
 3. 最后运行它给出的 `cloud-finish` 命令。它写同步日志、自检、推到 GitHub。
-4. 用三五句话写下这次做了什么，作为这个会话的最后一条消息。
+   - 推送被拒绝（远端有新提交）：在库里运行 `git pull --rebase -X theirs origin main`，再 `git push origin main`，最多试 3 次。
+   - 收尾后运行 `git status --porcelain`，如果还有没提交的改动（比如 log.md），`git add -A && git commit -m "cloud: 收尾" && git push origin main`。
+   - 任何情况下都不要开分支、不要开 PR、不要等人合并。用户什么都不用做。
+4. 给用户发一段摘要，作为这个会话的最后一条消息。如果有 post_message 之类能让用户看到的消息工具，就用它发出去；只写在会话里用户看不到。摘要用简单的中文，不讲技术细节，像这样：
+   - 第一行：「🤵 今晚的同步做完了」（出错就写「今晚的同步没做完」，并用一句话说原因和用户要做什么，比如 X 额度用完要充值）
+   - 新收藏几条，各等级几条，最值得看的一两条（标题 + 分数）
+   - wiki 更新了哪些页，有没有出周刊
+   - 去哪看：打开 Obsidian 的收藏库，或者学习站 `03_Output/site/index.html`；Mac 开着时会自动拉回来
+   - 不要给 localhost 链接，不要贴命令
 
 不要安装任何软件，不要改插件代码，不要发布到任何社交平台。
