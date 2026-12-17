@@ -219,7 +219,15 @@ AskUserQuestion（**一定要问，不能自己定时间**）：
 6. **把 X 授权交给云端**：`$XB cloud-token --copy-key`。它把授权加密放进仓库，把解密用的密钥复制到剪贴板。**不要把密钥打在对话里。** 然后 `$XB backup` 推一次。
 7. **云端环境**：定时任务每次在项目里开一个新对话，用项目默认的云端环境（Default）。
    - 网络：默认环境要能连 `api.x.com`、`pbs.twimg.com`、`video.twimg.com`。有修改云端环境的工具就直接提（会弹一个确认框，用户点同意）；没有就带用户在 https://claude.ai/code 的环境设置里加上。
-   - 密钥：这是唯一要用户亲手做的一步，管家没法代存。带用户打开 https://claude.ai/code 的环境设置，编辑 Default 的环境变量，加一行 `XBRAIN_TOKEN_KEY=` 后直接粘贴（⌘V）。剪贴板被覆盖了就运行 `cat ~/.config/xbrain/token_key | pbcopy` 再复制一次。
+   - 密钥：这是唯一要用户亲手做的一步，管家没法代存。**先**运行 `cat ~/.config/xbrain/token_key | pbcopy` 把密钥放进剪贴板（不显示内容），再原样发下面这段，界面上的名字一字不改：
+     > 密钥已经复制好了，只差你粘贴一下（大约 30 秒）：
+     > 1. 打开这个项目的 **项目设置** → 左边点 **环境**
+     > 2. 「云环境」右边，确认下拉框选的是你要用的环境，点旁边的 **编辑**
+     > 3. 在环境变量里加一行 `XBRAIN_TOKEN_KEY=`，在等号后面按 ⌘V，**保存**
+     >
+     > 中途复制过别的东西也没关系，跟我说一声，我再复制一次。
+
+     以后用户切换了云环境，新环境里也要加一次。
 8. **定时任务**：`$XB cloud-schedule --time <HH:MM> --enabled on`，拿到 `cron`（已经换算成 UTC）。
    用 Claude Code 的 `/schedule` 建一个云端定时任务：仓库选用户的 `Cyberbrain-vault` 和 `SteveSunTech/Cyberbrain`，时间写成 `CRON_TZ=<用户时区> <分> <时> * * *`（不受夏令时影响；不支持 CRON_TZ 时用上面换算好的 UTC `cron`），提示词用 `$XB cloud-prompt` 的输出。
    建好后 `$XB cloud-schedule --trigger-id <任务 id>`，再 `$XB config-set onboarding.cloud '"on"'`，`$XB backup` 推一次（云端要读到这些设置）。

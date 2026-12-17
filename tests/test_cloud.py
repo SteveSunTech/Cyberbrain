@@ -274,6 +274,8 @@ try:
     raise AssertionError("only the offered choices")
 except SystemExit:
     pass
+key_step = skill.split("   - 密钥：")[1].split("8. **定时任务**")[0]
+assert key_step.index("pbcopy") < key_step.index("项目设置") and "**编辑**" in key_step and "**环境**" in key_step
 step9 = skill.split("9. **Mac 自动拉回**")[1].split("10.")[0]
 assert "一定要问" in step9 and "6 小时一次（推荐）" in step9 and "只在开机时拉" in step9
 from xbrain import autosync as AS  # noqa: E402
