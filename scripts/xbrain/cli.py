@@ -325,6 +325,15 @@ def cmd_autoscore_finish(a):
     print(json.dumps(autosync.finish_session_scoring(vault_root(), skip=a.skip), ensure_ascii=False, indent=2))
 
 
+def cmd_autosync_now(a):
+    from . import autosync
+    rec = autosync.run_now()
+    print(rec.get("report", ""))
+    print(json.dumps({k: rec.get(k) for k in ("new", "pending", "videos_pending", "site_url", "error",
+                                              "credits_depleted", "busy", "skipped")},
+                     ensure_ascii=False))
+
+
 def cmd_autosync_watch(a):
     from . import autosync
     sys.exit(autosync.watch())
@@ -363,7 +372,9 @@ def _pending(root, cfg):
 
 
 def cmd_pending(a):
+    from . import autosync
     root = vault_root()
+    autosync.touch_claim(root)          # an active scorer keeps its claim on the queue
     items = _pending(root, load_config(root))
     sel = items[a.offset: (a.offset + a.limit) if a.limit else None]
     if a.ids_only:
@@ -600,6 +611,7 @@ def main(argv=None):
     x = s.add_parser("autosync-worker"); x.add_argument("--sync", action="store_true"); x.add_argument("--weekly", action="store_true")
     x.set_defaults(f=cmd_autosync_worker)
     x = s.add_parser("autosync-watch"); x.set_defaults(f=cmd_autosync_watch)
+    x = s.add_parser("autosync-now"); x.set_defaults(f=cmd_autosync_now)
     x = s.add_parser("weekly"); x.add_argument("action", choices=["on", "off", "status"]); x.set_defaults(f=cmd_weekly)
     x = s.add_parser("import-capture"); x.add_argument("file", nargs="?"); x.add_argument("--limit", type=int); x.set_defaults(f=cmd_import_capture)
     x = s.add_parser("config-set"); x.add_argument("key"); x.add_argument("value"); x.set_defaults(f=cmd_config)

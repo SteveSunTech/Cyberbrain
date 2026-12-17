@@ -169,6 +169,7 @@ cli.main(["config-set", "onboarding.autosync", "off"])   # this vault is past on
 cli.main(["config-set", "onboarding.content", "skip"])
 assert AS.run_hook("x") == ""
 cli.main(["autosync", "on"])
+cli.main(["autosync", "status", "--score-in", "background"])   # the optional background mode spawns a worker
 spawned = []
 import subprocess as _sp
 _orig = _sp.Popen
@@ -188,8 +189,38 @@ assert "新增 3 条" in msg and "取消自动同步" in msg, msg
 assert AS.run_hook("/fake/cli.py") == ""          # reported once; lock held by new run
 _sp.Popen = _orig
 
-# scoring happens in the next conversation: no worker due, items waiting -> hook asks the 管家 to score them here
+cli.main(["autosync", "status", "--score-in", "session"])
+
+# default session mode: sync due -> no background process; the 管家 syncs, then scores, in this conversation
 _v0 = __import__("pathlib").Path(os.environ["XBRAIN_VAULT"])
+(_meta / "autosync.lock").unlink(missing_ok=True)
+(_meta / "autosync_last.json").write_text(_j.dumps({"started_at": "2026-01-01T00:00:00+00:00", "finished_at": "2026-01-01T00:05:00+00:00", "reported": True}))
+spawned.clear()
+_sp.Popen = lambda *a, **k: spawned.append(a[0])
+msg = AS.run_hook("/fake/cli.py")
+assert not spawned, "session mode never starts a background process"
+assert "autosync-now" in msg and "xbrain-score" in msg and "还没评分" not in msg, msg
+# a conversation closed mid-sync leaves a lock naming a dead process: it must not block the next one
+(_meta / "autosync.lock").write_text(f"{AS._now().isoformat()} 999999")
+assert not AS.lock_held(_v0) and "autosync-now" in AS.run_hook("/fake/cli.py")
+AS.write_lock(_v0)                                  # a live sync in another window
+assert AS.lock_held(_v0) and "autosync-now" not in AS.run_hook("/fake/cli.py")
+assert AS.run_now().get("busy")
+(_meta / "autosync.lock").unlink()
+assert AS.watch(poll_s=0) == 0
+_sp.Popen = _orig
+import xbrain.sync as _xs0, xbrain.serve as _xsv0
+_sv0 = (_xs0.sync, _xs0.refetch_media, _xsv0.ensure)
+_xs0.sync, _xs0.refetch_media, _xsv0.ensure = (lambda root=None: {"new": 2, "reached_end": True}), (lambda root=None: 0), (lambda root=None: {"url": "http://localhost:8080/"})
+_now_rec = AS.run_now()
+_xs0.sync, _xs0.refetch_media, _xsv0.ensure = _sv0
+assert _now_rec["new"] == 2 and _now_rec["reported"] and "新增 2 条" in _now_rec["report"] and not (_meta / "autosync.lock").exists(), _now_rec
+assert not AS.claim_path(_v0, "sync").exists()
+assert "autosync-now" not in AS.run_hook("/fake/cli.py"), "just synced: not due again"
+assert AS.run_now().get("skipped"), "a second window that runs it anyway does not sync twice"
+AS.release_scoring(_v0)
+
+# scoring happens in the next conversation: no worker due, items waiting -> hook asks the 管家 to score them here
 (_meta / "autosync.lock").unlink(missing_ok=True)
 (_meta / "autosync_last.json").write_text(_j.dumps({"started_at": AS._now().isoformat(), "finished_at": AS._now().isoformat(), "reported": True}))
 _np = AS.pending_count(_v0)
@@ -222,6 +253,26 @@ _sp.Popen = _orig
 _rep0 = AS.build_report(_v0, {"started_at": AS._now().isoformat(), "finished_at": AS._now().isoformat(),
                               "did_sync": True, "new": 0, "pending": 4, "score_in_session": True})
 assert "还有 4 条没评分，接下来就在这次对话里评" in _rep0, _rep0
+# an abandoned scorer frees the queue after 30 minutes; an active one renews it with every `pending`
+(_meta / "autosync.lock").unlink(missing_ok=True)
+assert "还没评分" in AS.run_hook("/fake/cli.py")
+_c = _j.loads(AS.claim_path(_v0).read_text()); _c["claimed_at"] = "2000-01-01T00:00:00+00:00"
+AS.claim_path(_v0).write_text(_j.dumps(_c))
+cli.main(["pending", "--limit", "1"])
+assert AS.run_hook("/fake/cli.py") == "", "pending renewed the claim"
+_c["claimed_at"] = "2000-01-01T00:00:00+00:00"; AS.claim_path(_v0).write_text(_j.dumps(_c))
+assert "还没评分" in AS.run_hook("/fake/cli.py"), "stale claim: the next window takes over"
+# everything scored but the conversation closed before the rebuild: the next one finishes it
+_saved_pc = AS.pending_count
+AS.pending_count = lambda root: 0
+_c["claimed_at"] = "2000-01-01T00:00:00+00:00"; AS.claim_path(_v0).write_text(_j.dumps(_c))
+assert "autoscore-finish" in AS.run_hook("/fake/cli.py")
+AS.pending_count = _saved_pc
+AS.release_scoring(_v0)
+# autosync-now leaves videos for a separate `xbrain media` so one command stays short
+_xs0.SKIP_VIDEO = True
+assert _xs0.download_media({"post": {"id": "v1"}, "media": [{"type": "video", "media_key": "7_1", "variants": [{"content_type": "video/mp4", "url": "https://example.invalid/v.mp4"}]}]}, _v0) == []
+_xs0.SKIP_VIDEO = False
 cli.main(["autosync", "off"])
 
 # report built from a real run record: new items with grades, wiki pages touched

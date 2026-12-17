@@ -80,8 +80,16 @@ if (!file) { console.error('usage: node tests/test_site_ui.js <site/index.html>'
   // "/" focuses search when not typing
   // blur instead of clicking a corner: on macOS the click can land before the reader's close finishes
   await page.evaluate(() => document.activeElement && document.activeElement.blur && document.activeElement.blur());
+  // at the top "/" goes to the main search box; scrolled down (reader closing can leave the page scrolled,
+  // as on the macOS runner) it goes to the sticky mini bar's box instead
+  await page.evaluate(() => window.scrollTo(0, 0)); await page.waitForTimeout(400);
   await page.keyboard.press('/'); await settle();
   check(await page.evaluate(() => document.activeElement && document.activeElement.id === 'q'), '"/" focuses the search box');
+  await page.evaluate(() => document.activeElement.blur());
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight)); await page.waitForTimeout(400);
+  await page.keyboard.press('/'); await settle();
+  check(await page.evaluate(() => document.activeElement && document.activeElement.id === (document.querySelector('#mini').classList.contains('show') ? 'q2' : 'q')),
+        '"/" focuses the visible search box when scrolled');
 
   check(errors.length === 0, `no JavaScript errors (${errors.join(' | ')})`);
   await browser.close();

@@ -8,7 +8,7 @@
 
 **一个 Claude Code 插件。装好后，管家「赛博大脑-X收藏管家」带你把 X 上的全部收藏搬进本地 Obsidian 知识库，逐条打分分类，写成互相链接的 wiki，生成一个能筛能搜的学习站，再从里面帮你写小红书、LinkedIn、X 的内容。**
 
-![version](https://img.shields.io/badge/version-0.7.1-blue?style=flat-square)
+![version](https://img.shields.io/badge/version-0.8.0-blue?style=flat-square)
 ![Claude Code plugin](https://img.shields.io/badge/Claude%20Code-plugin-blueviolet?style=flat-square)
 ![Python](https://img.shields.io/badge/Python-3.9%2B%20%C2%B7%20%E5%8F%AA%E7%94%A8%E6%A0%87%E5%87%86%E5%BA%93-green?style=flat-square)
 ![macOS](https://img.shields.io/badge/%E5%B7%B2%E6%B5%8B%E8%AF%95-macOS-lightgrey?style=flat-square)
@@ -33,7 +33,7 @@
 | 不知道哪些是干货、哪些是流量垃圾 | 每条按 100 分制打分，分成 S / A / B / C 四级，附一句话结论 |
 | 收藏之间没有联系，用的时候想不起来 | 好内容提炼成 wiki，按主题和概念互相链接，Obsidian 里能看关系图 |
 | 想翻收藏只能在 X 里一直往下划 | 一个本地学习站，按评级、主题、发帖时间、学什么、作者筛选，全文搜索 |
-| 每次新收藏都得手动整理 | 打开 Claude 时后台自动同步，新收藏在这次对话里自动打分、入库，两次同步至少隔 6 小时 |
+| 每次新收藏都得手动整理 | 开新对话时管家在对话里自动同步、打分、入库，两次同步至少隔 6 小时 |
 | 想做内容但不知道写什么 | 从你的收藏里挑选题，写成小红书 / LinkedIn / X 稿子，附逐条发布说明 |
 
 一句话：**收藏、整理、出稿，一手包办。** 所有数据都在你自己的电脑上。
@@ -285,16 +285,20 @@ claude --plugin-dir ~/projects/Cyberbrain
 - **详情**：评分表和每项点评、一句话结论、全文（回复串、长文、引用）、图片视频，一键「在 X 打开」或「在 Obsidian 打开」。
 - 筛选条件会写进网址，可以收藏或分享某个筛选视图。深色模式和手机端都适配了。
 
-### 5. 自动同步：打开 Claude 就跑
+### 5. 自动同步：开新对话时，管家当着你的面做
 
-- 开启后，**每次打开 Claude Code，插件在后台检查一次**：距离上次同步满 6 小时就跑，不满就跳过。同一天反复打开不会重复跑。
-- 后台做的事：拉新收藏 → 下载图片视频 → 重建笔记和网站 → 备份（如果开了）。这部分不用模型，跑完会在对话里给你一份报告。
-- **打分在对话里做**：有没评分的收藏时，管家会在这次对话里接着做：用 `xbrain-score` 技能打分（多的话派 `xbrain-scorer` 子 agent 并行），B 级以上写进 wiki，最后 `xbrain autoscore-finish` 重建学习站、自检、备份，再告诉你新增几条、各等级几条、值得看哪几条、改了哪些 wiki 页。你是来做别的事的话，它先做你的事。说「先别评」就跳过这一次。
-- 用的就是你正在用的 Claude，**不需要另外登录终端里的 `claude`**。同时开两个窗口，只有一个会去评。中途关掉，下次打开从剩下的接着评。
-- 想让它完全在后台评（不占对话）：`xbrain autosync status --score-in background`。这条路线用终端里的 `claude -p`，要先在终端运行一次 `claude auth login`（它和桌面 app 分开登录），并且只能运行 `xbrain` 命令、只能改知识库里的文件。改回来：`--score-in session`。
-- **X 接口额度用完了也不会卡住**：后台碰到 402（credits depleted）就停止再花钱，记下哪些没拉到。下次对话时管家告诉你，给两个办法：去 developer.x.com 充值，或者免费用浏览器补（开着登录了 X 的 Chrome，管家用 `capture_bookmarks.js` 拉新收藏、用 `capture_threads.js` 补推文串）。你选了它才动手。
-- **电脑关机或 Claude 没开的时候不会跑**。下次打开时，增量同步会把这段时间的新收藏一次补齐，不会漏。
+- 开启后，**每次在 Claude Code 里开一个新对话，插件检查一次**：距离上次同步满 6 小时，就请管家在这次对话里同步；不满就跳过。插件自己不在后台启动任何进程。
+- 你开口后，管家先做你的事，再在对话里运行 `xbrain autosync-now`：拉新收藏和图片 → 重建笔记和学习站 → 自检 → 备份（如果开了），然后把报告讲给你。视频单独用 `xbrain media` 下载，不挡后面的步骤。
+- **接着在对话里打分**：用 `xbrain-score` 技能打分（多的话派 `xbrain-scorer` 子 agent 并行），B 级以上写进 wiki，最后 `xbrain autoscore-finish` 重建学习站、备份，再告诉你各等级几条、值得看哪几条、改了哪些 wiki 页。说「先别同步」「先别评」就跳过这一次。
+- 用的就是你正在用的 Claude，**不需要另外登录终端里的 `claude`**。打分用的是你的 Claude 套餐用量。
+- **第一次会弹权限确认**：管家每运行一条 `xbrain` 命令，Claude Code 可能问你「允许吗」。第一次弹出时选「允许，以后不再问」（Yes, and don't ask again），以后就不打扰你了。别的命令照常要你确认。
+- **两个窗口同时开**：只有一个在同步（有锁），另一个看到「另一个窗口正在同步」就跳过。打分也只有一个窗口在做；那个窗口关掉 30 分钟后，下一个窗口接手剩下的。
+- **中途关掉没关系**：同步中途关掉，锁会随之失效，下次开对话重新同步（按 id 去重，不会重复）。评分中途关掉，已评的都保存了，下次从剩下的接着评；全评完了但没来得及重建学习站，下次会先补上。
+- **X 接口额度用完了也不会卡住**：碰到 402（credits depleted）就停止再花钱，记下哪些没拉到。管家告诉你，给两个办法：去 developer.x.com 充值，或者免费用浏览器补（开着登录了 X 的 Chrome，管家用 `capture_bookmarks.js` 拉新收藏、用 `capture_threads.js` 补推文串）。你选了它才动手。
+- **只在 Claude Code 里生效**（终端或桌面 app 的 Code），普通的 Claude 聊天不会触发。没开对话的时候不会同步，下次开对话时会把这段时间的新收藏一次补齐，不会漏。
 - 间隔可以改，比如改成 12 小时：`xbrain autosync on --min-hours 12`。
+- 想让它在后台跑（不占对话，旧方式）：`xbrain autosync status --score-in background`。这条路线用终端里的 `claude -p`，要先在终端运行一次 `claude auth login`。改回来：`--score-in session`。
+- 学习站链接 `localhost:8080` 是一个只在本机的小网页服务，打开学习站时启动。
 
 ### 6. 周刊：每周五一期
 
@@ -466,6 +470,7 @@ alias xbrain="python3 $PWD/scripts/xbrain_cli.py"
 | `xbrain serve [--port N]` | 启动本地网页服务，返回学习站地址 |
 | `xbrain weekly-data` / `xbrain weekly-render <spec.json>` | 周刊素材 / 渲染周刊 |
 | `xbrain autosync on\|off\|status [--min-hours N] [--score-in session\|background]` | 自动同步开关、间隔、在哪评分（默认在对话里） |
+| `xbrain autosync-now` | 在对话里同步一次（管家自动调用）：拉新收藏和图片、重建、自检、备份、出报告 |
 | `xbrain autoscore-finish [--skip]` | 对话里评完分后：重建笔记和学习站、自检、备份 |
 | `xbrain weekly on\|off\|status` | 每周五周刊开关 |
 | `xbrain backup [--setup --remote <地址>]` | 备份到 git 私有仓库 |
@@ -500,7 +505,7 @@ open /tmp/demo/03_Output/site/index.html
 - **Loop（循环）**：同步 → 评分 → 入库 → 构建，每批 10 条，脚本校验报错就让模型改正重写，这是最小的 agent loop。
 - **Memory / RAG 的替代**：不是每次检索原文，而是维护一份不断更新的 wiki（Karpathy 的思路）。
 - **Evals（评估）**：`.xbrain/eval/golden.json` 是人工确认过的评分基准，`xbrain check` 每次都核对模型打分有没有偏离。
-- **Orchestration（编排）**：首次评分时主会话把几百条切成每批 25 条，同时派 3–4 个 `xbrain-scorer` 子 agent 并行；它们不共享对话，只共享库里的文件。SessionStart hook 在后台跑同步和备份，再把需要模型的活（评分、周刊）交给你打开的这次对话。
+- **Orchestration（编排）**：首次评分时主会话把几百条切成每批 25 条，同时派 3–4 个 `xbrain-scorer` 子 agent 并行；它们不共享对话，只共享库里的文件。SessionStart hook 只做判断（该不该同步、有没有待评分），然后把同步、评分、周刊都交给你打开的这次对话，当着你的面做。
 
 ---
 
