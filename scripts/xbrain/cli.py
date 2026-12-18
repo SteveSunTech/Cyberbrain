@@ -44,6 +44,8 @@ def cmd_init(a):
         cfg["x"]["client_id"] = a.client_id
     save_config(cfg, root)
     brain.taxonomy(root)
+    from . import accounts as A
+    A.register_vault(root, cfg.get("owner_handle"))
     brain.append_log("init", "vault initialized", root)
     print(f"已初始化: {root}")
 
@@ -123,7 +125,7 @@ def cmd_status(a):
         judged = sum(1 for it in items if brain.get_judgment(it["id"], root))
         out.update({
             "x_client_id_set": bool(cfg["x"].get("client_id")),
-            "x_logged_in": token_path().exists(),
+            "x_logged_in": _logged_in(root),
             "bookmarks_stored": len(state["known"]),
             "in_scope_since": cfg.get("since"), "in_scope": len(items),
             "judged": judged, "pending": len(items) - judged,
@@ -132,6 +134,11 @@ def cmd_status(a):
             "first_run": len(state["known"]) == 0,
         })
     print(json.dumps(out, ensure_ascii=False, indent=2))
+
+
+def _logged_in(root):
+    from . import tokenstore
+    return tokenstore.has_token(None, root)
 
 
 def cmd_snooze(a):
@@ -175,21 +182,42 @@ def cmd_doctor(a):
 
 
 def cmd_login(a):
-    from . import x_api
-    cfg = load_config()
+    """Authorize one X account. The token is saved only after checking whose it is: the main account's goes where
+    it always did; any other account is never mixed into the main one (see accounts.identify)."""
+    from . import x_api, tokenstore, accounts as A
+    root = vault_root()
+    cfg = load_config(root)
     cid = a.client_id or cfg["x"].get("client_id")
     if not cid:
         sys.exit("需要 X 应用的 Client ID：xbrain x-login --client-id <ID>")
     cfg["x"]["client_id"] = cid
-    save_config(cfg)
-    x_api.login(cid, cfg["x"].get("redirect_port", 8765))
-    print("登录成功，令牌保存在", token_path())
+    save_config(cfg, root)
+    tok = x_api.login(cid, cfg["x"].get("redirect_port", 8765), store=False)
+    me = x_api.me_for(tok)
+    r = A.identify(root, uid=me.get("id"), handle=me.get("username"), wanted=a.account, source="x-login")
+    acct = r["account"]
+    if me.get("name") and not acct.get("name"):
+        acct = A.update(root, acct, name=me["name"])
+    tokenstore.save(tok, acct, root)
+    out = {"account": acct.get("handle"), "role": acct.get("role"), "nth": r["nth"],
+           "new_account_detected": r["new_account_detected"]}
+    if acct.get("role") != "primary":
+        out["next_step"] = A.next_step(root, acct)
+        if r["new_account_detected"]:
+            out["message"] = A.detected_message(root, acct, r["nth"])
+        A.finish_if_done(root, A.find(root, acct.get("handle")))
+    brain.append_log("x-login", f"@{acct.get('handle')} role={acct.get('role')} new={r['new_account_detected']}", root)
+    print(json.dumps(out, ensure_ascii=False, indent=2))
 
 
 def cmd_sync(a):
     from .sync import sync
-    run = sync(full=a.full, limit=a.limit, dry_run=a.dry_run)
-    brain.append_log("sync", f"{run['mode']} new={run['new']} seen={run['seen']} end={run['reached_end']}")
+    from . import accounts as A
+    run = sync(full=a.full, limit=a.limit, dry_run=a.dry_run, account=a.account, baseline=a.baseline)
+    brain.append_log("sync", f"{('@' + run['handle'] + ' ') if run.get('handle') else ''}{run['mode']} new={run['new']} "
+                             f"already_in_vault={run.get('already_in_vault', 0)} seen={run['seen']} end={run['reached_end']}")
+    if a.account and not a.dry_run:
+        A.finish_if_done(vault_root(), A.resolve(vault_root(), a.account))
     print(json.dumps(run, ensure_ascii=False))
 
 
@@ -222,9 +250,30 @@ def cmd_import_capture(a):
     if src.resolve() != dst.resolve():
         shutil.move(str(src), dst)
     import os
+    from . import accounts as A
+    from .webimport import read_export
+    _, viewer = read_export(dst)
+    who = A.identify(root, uid=(viewer or {}).get("id"), handle=(viewer or {}).get("handle"),
+                     wanted=a.account, source="capture") if (viewer or a.account) else {"account": A.primary(root),
+                                                                                        "new_account_detected": False}
+    acct = who["account"]
+    if who["new_account_detected"] or (acct.get("role") != "primary" and acct.get("merge") != "merge"):
+        # a capture from another X account than the main one, and the user has not decided yet where it goes
+        print(json.dumps({"imported": False, "new_account_detected": who["new_account_detected"],
+                          "account": acct.get("handle"), "nth": A.nth(root, acct), "file": str(dst),
+                          "message": A.detected_message(root, acct, A.nth(root, acct)) if who["new_account_detected"]
+                          else f"@{acct.get('handle')} 还没决定放进哪个库，先走「连接另一个 X 账号」的流程",
+                          "next_step": A.next_step(root, acct)}, ensure_ascii=False, indent=2))
+        sys.exit(3)
     limit = a.limit or int(os.environ.get("XBRAIN_TRIAL_LIMIT") or 0) or None
-    r = import_file(dst, root, limit=limit)
-    brain.append_log("import-capture", f"{dst.name} added={r['added']} enriched={r['enriched']}")
+    r = import_file(dst, root, limit=limit, account=None if acct.get("role") == "primary" else acct.get("handle"))
+    brain.append_log("import-capture", f"{dst.name} @{acct.get('handle')} added={r['added']} enriched={r['enriched']} "
+                                       f"already_in_vault={r['already_in_vault']}")
+    if acct.get("role") != "primary":
+        A.update(root, acct, imported="done", imported_at=dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"))
+        r["next_step"] = A.next_step(root, A.find(root, acct.get("handle")))
+        print(json.dumps({"file": str(dst.relative_to(root)), **r}, ensure_ascii=False))
+        return
     if load_state(root)["known"]:
         cfg = load_config(root)
         cfg.setdefault("onboarding", {})["full_sync"] = "done"   # the 管家's memory: never offer the full import again
@@ -378,7 +427,7 @@ def cmd_media(a):
 
 def cmd_import(a):
     from .webimport import import_file
-    r = import_file(a.file)
+    r = import_file(a.file, account=a.account)
     brain.append_log("import-web", f"{Path(a.file).name} added={r['added']} enriched={r['enriched']}")
     print(json.dumps(r, ensure_ascii=False))
 
@@ -591,7 +640,7 @@ def cmd_memory(a):
 
 def cmd_cloud_run(a):
     from . import cloud
-    rec = cloud.cloud_run(vault_root())
+    rec = cloud.cloud_run(vault_root(), account=a.account)
     print(json.dumps({k: rec.get(k) for k in ("id", "new", "pending", "credits_depleted", "error", "pushed",
                                               "weekly_issue", "videos")}, ensure_ascii=False))
     print("\n接下来要做的事：\n" + cloud.next_steps(rec))
@@ -609,24 +658,67 @@ def cmd_cloud_schedule(a):
     root = vault_root()
     weekly = None if a.weekly is None else a.weekly == "on"
     enabled = None if a.enabled is None else a.enabled == "on"
-    c = cloud.set_schedule(root, a.time, weekly, a.trigger_id, enabled)
+    c = cloud.set_schedule(root, a.time, weekly, a.trigger_id, enabled, account=a.account)
     print(json.dumps(c, ensure_ascii=False, indent=2))
 
 
 def cmd_cloud_prompt(a):
     from . import cloud
-    print(cloud.cloud_prompt(vault_root()))
+    print(cloud.cloud_prompt(vault_root(), account=a.account))
 
 
 def cmd_cloud_token(a):
     """Mac, once: put the X token into the vault, encrypted. The key goes to the clipboard, never into the chat."""
-    from . import tokenstore
-    r = tokenstore.export_to_vault(vault_root())
+    from . import tokenstore, accounts as A
+    root = vault_root()
+    acct = A.resolve(root, a.account) if a.account else None
+    r = tokenstore.export_to_vault(root, acct)
+    if acct is not None:
+        A.finish_if_done(root, A.resolve(root, a.account))
     if a.copy_key:
         import subprocess
         subprocess.run(["pbcopy"], input=tokenstore.get_key(), text=True, check=True)
         r["key"] = "已复制到剪贴板"
     print(json.dumps(r, ensure_ascii=False))
+
+
+def cmd_accounts(a):
+    """Every X account of this vault, and where the setup of a new one stands (next_step)."""
+    from . import accounts as A
+    root = vault_root()
+    h = a.handle or a.handle_opt
+    if a.action == "vaults":
+        print(A.as_json(A.known_vaults()))
+        return
+    if a.action == "add":
+        acct, created = A.add(root, h, uid=a.id, name=a.name)
+        n = A.nth(root, acct)
+        print(A.as_json({"account": acct.get("handle"), "created": created, "nth": n, "role": acct.get("role"),
+                         "next_step": A.next_step(root, acct)}))
+        return
+    if a.action == "set":
+        acct = A.resolve(root, h)
+        if acct.get("role") == "primary":
+            sys.exit("主账号不用设置这些")
+        if a.merge == "merge" and acct.get("status") == "separate":
+            sys.exit(f"@{acct.get('handle')} 已经有自己单独的库了（{acct.get('vault')}）")
+        acct = A.update(root, acct, merge=a.merge, site=a.site, full=a.full, schedule=a.schedule, status=a.status)
+        if a.site == "own" or a.site == "shared":
+            cfg = load_config(root)
+            site.build_site(normalize.all_items(root, cfg.get("since")), root)
+        acct = A.finish_if_done(root, acct)
+        print(A.as_json(A.view(root, acct)))
+        return
+    if a.action == "split":
+        acct = A.resolve(root, h)
+        if acct.get("role") == "primary":
+            sys.exit("主账号就在这个库里，不用拆")
+        new = Path(a.vault).expanduser() if a.vault else root.parent / f"{root.name}-{A.slug(acct.get('handle'))}"
+        r = A.split(root, acct, new)
+        brain.append_log("accounts", f"split @{acct.get('handle')} -> {r['vault']}", root)
+        print(A.as_json(r))
+        return
+    print(A.as_json({"vault": str(root), "accounts": A.summary(root), "sites": site.site_paths(root)}))
 
 
 def cmd_mac_pull(a):
@@ -650,12 +742,16 @@ def main(argv=None):
     s = p.add_subparsers(dest="cmd", required=True)
     x = s.add_parser("init"); x.add_argument("--vault"); x.add_argument("--client-id"); x.set_defaults(f=cmd_init)
     s.add_parser("status").set_defaults(f=cmd_status)
-    x = s.add_parser("x-login"); x.add_argument("--client-id"); x.set_defaults(f=cmd_login)
+    x = s.add_parser("x-login"); x.add_argument("--client-id")
+    x.add_argument("--account", help="new：连接一个新账号；或者已登记账号的用户名。不写：看授权的是谁")
+    x.set_defaults(f=cmd_login)
     x = s.add_parser("sync"); x.add_argument("--full", action="store_true"); x.add_argument("--limit", type=int)
+    x.add_argument("--account", help="同步哪个账号（不写 = 主账号）")
+    x.add_argument("--baseline", action="store_true", help="只记下这个账号现有的收藏、不导入，以后只同步新的")
     x.add_argument("--dry-run", action="store_true"); x.set_defaults(f=cmd_sync)
     s.add_parser("media").set_defaults(f=cmd_media)
     x = s.add_parser("fill-articles"); x.add_argument("--dry-run", action="store_true"); x.set_defaults(f=cmd_fill_articles)
-    x = s.add_parser("import-web"); x.add_argument("file"); x.set_defaults(f=cmd_import)
+    x = s.add_parser("import-web"); x.add_argument("file"); x.add_argument("--account"); x.set_defaults(f=cmd_import)
     x = s.add_parser("serve"); x.add_argument("--port", type=int); x.set_defaults(f=cmd_serve)
     x = s.add_parser("check"); x.add_argument("--json", action="store_true"); x.set_defaults(f=cmd_check)
     x = s.add_parser("thread-candidates"); x.set_defaults(f=cmd_thread_candidates)
@@ -695,15 +791,28 @@ def main(argv=None):
     x = s.add_parser("autosync-watch"); x.set_defaults(f=cmd_autosync_watch)
     x = s.add_parser("autosync-now"); x.set_defaults(f=cmd_autosync_now)
     x = s.add_parser("weekly"); x.add_argument("action", choices=["on", "off", "status"]); x.set_defaults(f=cmd_weekly)
-    x = s.add_parser("import-capture"); x.add_argument("file", nargs="?"); x.add_argument("--limit", type=int); x.set_defaults(f=cmd_import_capture)
+    x = s.add_parser("import-capture"); x.add_argument("file", nargs="?"); x.add_argument("--limit", type=int)
+    x.add_argument("--account", help="这份收藏是哪个账号的（不写：看文件里记的登录账号，默认主账号）")
+    x.set_defaults(f=cmd_import_capture)
     x = s.add_parser("config-set"); x.add_argument("key"); x.add_argument("value"); x.set_defaults(f=cmd_config)
     x = s.add_parser("memory"); x.add_argument("--mark-reported"); x.set_defaults(f=cmd_memory)
-    s.add_parser("cloud-run").set_defaults(f=cmd_cloud_run)
+    x = s.add_parser("cloud-run"); x.add_argument("--account", help="只同步这一个账号（它有自己的定时任务）")
+    x.set_defaults(f=cmd_cloud_run)
     x = s.add_parser("cloud-finish"); x.add_argument("--run"); x.set_defaults(f=cmd_cloud_finish)
     x = s.add_parser("cloud-schedule"); x.add_argument("--time"); x.add_argument("--weekly", choices=["on", "off"])
-    x.add_argument("--trigger-id"); x.add_argument("--enabled", choices=["on", "off"]); x.set_defaults(f=cmd_cloud_schedule)
-    s.add_parser("cloud-prompt").set_defaults(f=cmd_cloud_prompt)
-    x = s.add_parser("cloud-token"); x.add_argument("--copy-key", action="store_true"); x.set_defaults(f=cmd_cloud_token)
+    x.add_argument("--trigger-id"); x.add_argument("--enabled", choices=["on", "off"])
+    x.add_argument("--account", help="给另一个账号单独定时（不和主账号一起）"); x.set_defaults(f=cmd_cloud_schedule)
+    x = s.add_parser("cloud-prompt"); x.add_argument("--account"); x.set_defaults(f=cmd_cloud_prompt)
+    x = s.add_parser("cloud-token"); x.add_argument("--copy-key", action="store_true"); x.add_argument("--account")
+    x.set_defaults(f=cmd_cloud_token)
+    x = s.add_parser("accounts", help="连接了哪些 X 账号，以及新账号设置到哪一步")
+    x.add_argument("action", nargs="?", default="list", choices=["list", "add", "set", "split", "vaults"])
+    x.add_argument("handle", nargs="?")
+    x.add_argument("--handle", dest="handle_opt"); x.add_argument("--id"); x.add_argument("--name")
+    x.add_argument("--merge", choices=["merge", "separate"]); x.add_argument("--site", choices=["shared", "own"])
+    x.add_argument("--full", choices=["yes", "no"]); x.add_argument("--schedule", choices=["with_main", "own", "off"])
+    x.add_argument("--status", choices=["active", "paused"]); x.add_argument("--vault")
+    x.set_defaults(f=cmd_accounts)
     x = s.add_parser("mac-pull"); x.add_argument("--no-videos", action="store_true", help="只拉文字、评分和学习站，视频留给后台")
     x.set_defaults(f=cmd_mac_pull)
     x = s.add_parser("mac-setup"); x.add_argument("--dry-run", action="store_true")

@@ -198,87 +198,165 @@ def mark_threads_missing(ids, root=None):
     write_json(p, cur + [i for i in ids if i not in set(cur)])
 
 
-def sync(full=False, limit=None, root=None, dry_run=False):
+class WrongAccount(SystemExit):
+    """The X token belongs to another account than the one being synced. Nothing is stored."""
+
+
+def check_account(acct, me, root=None):
+    """Make sure the token in use is this account's, so one account's bookmarks never land under another.
+    Fills in the X id of an account that so far was only known by its handle."""
+    from . import accounts as A
+    if acct.get("id"):
+        if str(me.get("id")) != str(acct["id"]):
+            raise WrongAccount(f"授权的是 @{me.get('username')}，不是 @{acct.get('handle')}。这次没有同步，"
+                               f"什么都没写。请在浏览器里切到 @{acct.get('handle')}，再运行 xbrain x-login"
+                               + (f" --account {acct.get('handle')}" if acct.get("role") != "primary" else ""))
+        return acct
+    if acct.get("handle") and not A._same_handle(acct["handle"], me.get("username")):
+        raise WrongAccount(f"授权的是 @{me.get('username')}，不是 @{acct.get('handle')}。这次没有同步，什么都没写。"
+                           "如果你改过 X 用户名，告诉管家一声；否则请切到正确的账号重新授权。")
+    return A.update(root, acct, id=str(me.get("id")), handle=acct.get("handle") or me.get("username"),
+                    name=me.get("name"))
+
+
+def sync(full=False, limit=None, root=None, dry_run=False, account=None, baseline=False):
+    """Pull new bookmarks of one account (the main one unless `account` names another).
+
+    Duplicates: a post already in the vault (another account bookmarked it, or an earlier import) is not stored
+    again; it only gains this account in its owner list. "Already known" for the stop rule means known *for this
+    account*, so a second account's sync never stops early on posts the first one had.
+    baseline=True: the account chose not to import its old bookmarks. Read the first page, remember those ids as
+    seen, store nothing; later syncs then bring only bookmarks made from now on."""
+    from . import accounts as A, tokenstore
+    from .config import load_config as _lc
     cfg = load_config(root)
     state = load_state(root)
-    me = x_api.me()
-    run_id = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
-    pages_dir = raw_dir(root) / "api_pages" / run_id
-    seen_this_run, new_ids = [], []
-    threads_ok, threads_missed = True, []
-    consecutive_known, token, page = 0, None, 0
-    while True:
-        params = _params({"max_results": "100"})
-        if token:
-            params["pagination_token"] = token
-        res = x_api.get(f"/2/users/{me['id']}/bookmarks", params)
-        page += 1
-        if not dry_run:
-            write_json(pages_dir / f"page_{page:03d}.json", res)
-        includes = res.get("includes", {})
-        stop = False
-        for post in res.get("data", []):
-            pid = post["id"]
-            seen_this_run.append(pid)
-            if pid in state["known"] or bundle_path(pid, root).exists():
-                consecutive_known += 1
-                if not full and consecutive_known >= STOP_AFTER_KNOWN:
+    acct = A.resolve(root, account)
+    if acct.get("status") == "separate":
+        raise SystemExit(f"@{acct.get('handle')} 有自己单独的库（{acct.get('vault')}），在那个库里同步")
+    prim = A.primary(root)
+    from .config import vault_root as _vr
+    tokenstore.use(acct, root or _vr())
+    try:
+        me = x_api.me()
+        acct = check_account(acct, me, root)
+        if acct.get("role") == "primary":
+            prim = acct
+        state = load_state(root)        # check_account may have rewritten ownership keys
+        ast = A.account_state(state, acct)
+        mine = A.owned_ids(root, acct, state)
+        run_id = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+        tag = "" if acct.get("role") == "primary" else f"-{A.slug(acct.get('handle'))}"
+        pages_dir = raw_dir(root) / "api_pages" / (run_id + tag)
+        seen_this_run, new_ids, merged_ids = [], [], []
+        threads_ok, threads_missed = True, []
+        consecutive_known, token, page = 0, None, 0
+        while True:
+            params = _params({"max_results": "100"})
+            if token:
+                params["pagination_token"] = token
+            res = x_api.get(f"/2/users/{me['id']}/bookmarks", params)
+            page += 1
+            if not dry_run:
+                write_json(pages_dir / f"page_{page:03d}.json", res)
+            includes = res.get("includes", {})
+            stop = False
+            if baseline:
+                ids = [p["id"] for p in res.get("data", [])]
+                seen_this_run += ids
+                if not dry_run:
+                    ast["baseline"] = list(dict.fromkeys(ast.get("baseline", []) + ids))
+                    ast["baseline_at"] = _now()
+                token = None
+                break
+            for post in res.get("data", []):
+                pid = post["id"]
+                seen_this_run.append(pid)
+                if pid in mine:
+                    consecutive_known += 1
+                    if not full and consecutive_known >= STOP_AFTER_KNOWN:
+                        stop = True
+                        break
+                    continue
+                consecutive_known = 0
+                new_ids.append(pid)
+                if dry_run:
+                    continue
+                entry = state["known"].get(pid)
+                if entry is not None or bundle_path(pid, root).exists():
+                    # already in the vault from another account (or an old import): one post, one copy
+                    if entry is None:
+                        entry = state["known"][pid] = {"first_seen": _now(), "source": "api", "accounts": [A.key(acct)]}
+                    A.add_owner(entry, acct, prim)
+                    mine.add(pid)
+                    merged_ids.append(pid)
+                    print(f"  = {pid} 已在库里，记上 @{acct.get('handle')} 也收藏了", flush=True)
+                    if limit and len(new_ids) >= limit:
+                        stop = True
+                        break
+                    continue
+                b = _bundle(post, includes, "api")
+                if cfg["x"].get("fetch_threads"):
+                    if not threads_ok:
+                        threads_missed.append(pid)
+                    else:
+                        try:
+                            fetch_thread(b)
+                        except x_api.XApiError as e:
+                            if e.status == 402:      # credits depleted: stop paying calls, browser fills these for free
+                                threads_ok = False
+                                threads_missed.append(pid)
+                                print("  X 接口额度用完了，这次不再抓推文串，之后可以用浏览器免费补")
+                            else:
+                                print(f"  线程抓取失败 {pid}: {e}")
+                if cfg["x"].get("download_media"):
+                    b["local_media"] = download_media(b, root)
+                write_json(bundle_path(pid, root), b)
+                entry = {"first_seen": _now(), "source": "api"}
+                if acct.get("role") != "primary" or len(A.all_accounts(root, cfg)) > 1:
+                    entry["accounts"] = [A.key(acct)]
+                state["known"][pid] = entry
+                mine.add(pid)
+                print(f"  + {pid} @{(b.get('author') or {}).get('username')}", flush=True)
+                if limit and len(new_ids) >= limit:
                     stop = True
                     break
-                continue
-            consecutive_known = 0
-            new_ids.append(pid)
-            if dry_run:
-                continue
-            b = _bundle(post, includes, "api")
-            if cfg["x"].get("fetch_threads"):
-                if not threads_ok:
-                    threads_missed.append(pid)
-                else:
-                    try:
-                        fetch_thread(b)
-                    except x_api.XApiError as e:
-                        if e.status == 402:      # credits depleted: stop paying calls, browser fills these for free
-                            threads_ok = False
-                            threads_missed.append(pid)
-                            print("  X 接口额度用完了，这次不再抓推文串，之后可以用浏览器免费补")
-                        else:
-                            print(f"  线程抓取失败 {pid}: {e}")
-            if cfg["x"].get("download_media"):
-                b["local_media"] = download_media(b, root)
-            write_json(bundle_path(pid, root), b)
-            state["known"][pid] = {"first_seen": _now(), "source": "api"}
-            print(f"  + {pid} @{(b.get('author') or {}).get('username')}", flush=True)
-            if limit and len(new_ids) >= limit:
-                stop = True
+            token = res.get("meta", {}).get("next_token")
+            if stop or not token:
                 break
-        token = res.get("meta", {}).get("next_token")
-        if stop or not token:
-            break
 
-    # Merge bookmark order: what we saw this run (newest first), then older known ids.
-    if full and not limit:
-        rest = [i for i in state["order"] if i not in set(seen_this_run)]
-        state["order"] = seen_this_run + rest
-    else:
-        old = [i for i in state["order"] if i not in set(new_ids)]
-        state["order"] = new_ids + old
-    run = {"run_id": run_id, "at": _now(), "mode": "full" if full else "incremental",
-           "pages": page, "seen": len(seen_this_run), "new": len(new_ids),
-           "reached_end": token is None,
-           "credits_depleted": not threads_ok, "threads_missed": len(threads_missed)}
-    if not dry_run:
-        mark_threads_missing(threads_missed, root)
-        state["runs"].append(run)
-        save_state(state, root)
-        cfg["sync"]["last_run"] = run["at"]
-        if not cfg.get("owner_handle"):
-            cfg["owner_handle"] = me.get("username", "")
-        from .config import save_config
-        save_config(cfg, root)
-    if full and token is None and len(seen_this_run) >= 790:
-        print("⚠️ API 只返回了约 800 条，可能触到了上限。更早的收藏请用浏览器导出补齐：xbrain import-web <文件>")
-    return run
+        # Merge bookmark order: what we saw this run (newest first), then older known ids.
+        stored = [i for i in new_ids if i not in set(merged_ids)]
+        if baseline:
+            pass
+        elif full and not limit and acct.get("role") == "primary":
+            rest = [i for i in state["order"] if i not in set(seen_this_run)]
+            state["order"] = [i for i in seen_this_run if i in state["known"]] + rest
+        else:
+            old = [i for i in state["order"] if i not in set(stored)]
+            state["order"] = stored + old
+        run = {"run_id": run_id, "at": _now(), "mode": "baseline" if baseline else ("full" if full else "incremental"),
+               "pages": page, "seen": len(seen_this_run), "new": len(stored),
+               "already_in_vault": len(merged_ids), "reached_end": token is None,
+               "credits_depleted": not threads_ok, "threads_missed": len(threads_missed)}
+        if acct.get("role") != "primary":
+            run["account"] = A.key(acct)
+            run["handle"] = acct.get("handle")
+        if not dry_run:
+            mark_threads_missing(threads_missed, root)
+            state["runs"].append(run)
+            save_state(state, root)
+            cfg = _lc(root)
+            cfg["sync"]["last_run"] = run["at"]
+            if acct.get("role") == "primary" and not cfg.get("owner_handle"):
+                cfg["owner_handle"] = me.get("username", "")
+            from .config import save_config
+            save_config(cfg, root)
+        if full and token is None and len(seen_this_run) >= 790:
+            print("⚠️ API 只返回了约 800 条，可能触到了上限。更早的收藏请用浏览器导出补齐：xbrain import-web <文件>")
+        return run
+    finally:
+        tokenstore.use(None)
 
 
 def existing_ids(root=None):
