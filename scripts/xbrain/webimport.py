@@ -89,14 +89,35 @@ def _from_exporter(o):
             "media": media, "referenced": []}
 
 
-def import_file(path, root=None, overwrite_api=False, limit=None):
+def read_export(path):
+    """(records, viewer). A capture from capture_bookmarks.js v2+ says whose bookmarks these are:
+    {"cyberbrain_capture": 2, "viewer": {"id", "handle"}, "data": [...]}. Older files are a bare list."""
     data = json.loads(Path(path).read_text(encoding="utf-8"))
+    viewer = None
     if isinstance(data, dict):
-        data = data.get("data") or data.get("tweets") or list(data.values())
+        viewer = data.get("viewer") if isinstance(data.get("viewer"), dict) else None
+        data = data.get("data") or data.get("tweets") or ([] if "cyberbrain_capture" in data else list(data.values()))
+    if viewer is not None:
+        viewer = {"id": str(viewer["id"]) if viewer.get("id") else None,
+                  "handle": (viewer.get("handle") or "").lstrip("@") or None}
+        if not viewer["id"] and not viewer["handle"]:
+            viewer = None
+    return data, viewer
+
+
+def import_file(path, root=None, overwrite_api=False, limit=None, account=None):
+    """Import a browser export. `account`: the account these bookmarks belong to (default: the main one).
+    A post already in the vault is not stored again (one post, one copy); it gains this account as an owner,
+    and the web copy is kept next to it to fill gaps such as an article body."""
+    from . import accounts as A
+    data, _viewer = read_export(path)
     if limit:
         data = data[:limit]          # exports list newest first
+    acct = A.resolve(root, account) if account else A.primary(root)
+    prim = A.primary(root)
+    multi = acct.get("role") != "primary" or len(A.all_accounts(root)) > 1
     state = load_state(root)
-    added, enriched = [], []
+    added, enriched, merged = [], [], []
     for o in data:
         conv = _from_gql(o) if ("legacy" in _gql_result(o) or "rest_id" in _gql_result(o)) else _from_exporter(o)
         pid = conv["post"].get("id")
@@ -106,19 +127,32 @@ def import_file(path, root=None, overwrite_api=False, limit=None):
         bundle = {"source": "web-export", "fetched_at": _now(), **conv, "thread": [], "original": o}
         if bp.exists():
             # Keep the API bundle; store the web copy next to it for gap filling (e.g. article body).
-            write_json(bp.with_name(f"{pid}.web.json"), bundle)
+            if not bp.with_name(f"{pid}.web.json").exists() or acct.get("role") == "primary":
+                write_json(bp.with_name(f"{pid}.web.json"), bundle)
+            entry = state["known"].get(pid)
+            if entry is None:                       # a stored post with no record: it is this account's
+                entry = state["known"][pid] = {"first_seen": _now(), "source": "web-export"}
+                if multi:
+                    entry["accounts"] = [A.key(acct)]
+            if A.add_owner(entry, acct, prim) and acct.get("role") != "primary":
+                merged.append(pid)
             enriched.append(pid)
             continue
         write_json(bp, bundle)
-        state["known"][pid] = {"first_seen": _now(), "source": "web-export"}
+        entry = {"first_seen": _now(), "source": "web-export"}
+        if multi:
+            entry["accounts"] = [A.key(acct)]
+        state["known"][pid] = entry
         added.append(pid)
     # Web exports list bookmarks newest first too; append unseen ones after known order.
     order = state["order"]
+    have = set(order)
     for pid in added:
-        if pid not in order:
+        if pid not in have:
             order.append(pid)
     save_state(state, root)
-    return {"added": len(added), "enriched": len(enriched)}
+    return {"added": len(added), "enriched": len(enriched), "already_in_vault": len(merged),
+            "account": acct.get("handle")}
 
 
 def _thread_parts(focal_id, results):

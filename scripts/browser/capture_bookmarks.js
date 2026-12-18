@@ -11,7 +11,10 @@
  * likes, deletes or calls any write endpoint.
  *
  * Agent API (poll with the JS runner):
- *   window.__cyberbrain.status()   -> {count, scrolling, done, stalls, last_new_at}
+ *   window.__cyberbrain.status()   -> {count, scrolling, done, stalls, last_new_at, viewer}
+ *     viewer = {id, handle}: the X account logged in on this tab, i.e. whose bookmarks these are.
+ *     With more than one X account, check it before saving: `xbrain import-capture` refuses a file
+ *     whose viewer is not the account it is importing for.
  *   window.__cyberbrain.save()     -> downloads cyberbrain-bookmarks-<ts>.json, returns file name
  *   window.__cyberbrain.stop()
  * The newest ~20 bookmarks may load before the hook is in place; the X API
@@ -41,6 +44,24 @@
       for (const k in o) walk(o[k]);
     })(json);
     if (items.size > before) { lastNewAt = Date.now(); stalls = 0; }
+  }
+  function viewer() {
+    let id = null, handle = null;
+    try {
+      const m = decodeURIComponent(document.cookie).match(/(?:^|;\s*)twid="?u=(\d+)/);
+      if (m) id = m[1];
+    } catch (e) {}
+    try {
+      const a = document.querySelector('a[data-testid="AppTabBar_Profile_Link"]');
+      const h = a && (a.getAttribute('href') || '').replace(/^\//, '').split(/[/?#]/)[0];
+      if (h) handle = h;
+      if (!handle) {
+        const b = document.querySelector('[data-testid="SideNav_AccountSwitcher_Button"]');
+        const t = b && (b.textContent || '').match(/@([A-Za-z0-9_]{1,15})/);
+        if (t) handle = t[1];
+      }
+    } catch (e) {}
+    return { id, handle };
   }
   const isBookmarks = (url) => /\/graphql\/[^/]+\/Bookmark/.test(String(url));
 
@@ -73,21 +94,31 @@
   }
 
   window.__cyberbrain = {
-    version: 1,
-    status: () => ({ count: items.size, scrolling, done, stalls, last_new_at: new Date(lastNewAt).toISOString() }),
+    version: 2,
+    viewer,
+    status: () => {
+      const now = viewer();
+      const changed = !!(startViewer.id && now.id && startViewer.id !== now.id) ||
+                      !!(startViewer.handle && now.handle && startViewer.handle.toLowerCase() !== now.handle.toLowerCase());
+      return { count: items.size, scrolling, done, stalls, last_new_at: new Date(lastNewAt).toISOString(),
+               viewer: startViewer.id || startViewer.handle ? startViewer : now, viewer_changed: changed };
+    },
     start: () => { if (!scrolling) { scrolling = true; done = false; stalls = 0; tick(); } return window.__cyberbrain.status(); },
     stop: () => { scrolling = false; clearTimeout(timer); return window.__cyberbrain.status(); },
     save: () => {
       const name = `cyberbrain-bookmarks-${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
-      const blob = new Blob([JSON.stringify([...items.values()])], { type: 'application/json' });
+      const v = startViewer.id || startViewer.handle ? startViewer : viewer();
+      const blob = new Blob([JSON.stringify({ cyberbrain_capture: 2, viewer: v, saved_at: new Date().toISOString(),
+                                              data: [...items.values()] })], { type: 'application/json' });
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob); a.download = name;
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 60000);
-      return { file: name, count: items.size };
+      return { file: name, count: items.size, viewer: v };
     },
     _collect: collect,                     // for tests
   };
+  const startViewer = viewer();            // whose bookmarks this capture holds (switching accounts reloads x.com)
   // Reload the timeline through the hook: scroll to top, then start scrolling down.
   window.scrollTo(0, 0);
   return window.__cyberbrain.start();

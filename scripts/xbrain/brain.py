@@ -141,6 +141,8 @@ def render_source_note(it, j):
         "id": it["id"], "url": it["url"], "author": f"@{it['author']['username']}",
         "created": (it["created_at"] or "")[:10], "bookmark_rank": it["bookmark_rank"], "hot": it["hot"],
     }
+    if it.get("accounts"):            # only when the vault has more than one X account
+        fm["bookmarked_by"] = [f"@{h}" for h in it["accounts"]]
     if j:
         fm.update({"topic": j["topic"], "learn_type": j["learn_type"], "score": j["total"],
                    "grade": j["grade"], "outdated": bool(j.get("outdated"))})

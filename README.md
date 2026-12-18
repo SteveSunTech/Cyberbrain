@@ -233,6 +233,22 @@ claude --plugin-dir ~/projects/Cyberbrain
 | 「上次同步怎么样」 | 复述最近几次云端同步的报告 |
 | 「取消自动同步」/「开启自动同步」 | 关掉或打开 |
 | 「取消周刊」/「开启周刊」 | 关掉或打开每周五的周刊 |
+| 「再连一个 X 账号」 | 带你把另一个账号接进来，见下面「连接多个 X 账号」 |
+
+### 连接多个 X 账号
+
+你有小号、工作号，想把它们的收藏也放进来，跟管家说「再连一个 X 账号」就行。你不说，管家也会发现：授权或搬收藏时，如果浏览器里登录的不是主账号，它会停下来告诉你"发现新账号 @xxx，这是你连接的第二个 X 账号"，什么都不先动。
+
+接着它问你四件事，每件都有推荐选项：
+
+1. **放进现在这个库，还是单独建一个库。** 放进来：还是一个 Obsidian、一个知识库，两个账号的好内容互相链接。单独建：像新用户一样从头走一遍，两边完全分开。
+2. **在同一个学习站看，还是单独一个学习站。** 同一个：左边多一个「收藏账号」筛选。单独：在 `03_Output/site/<账号>/index.html`。
+3. **要不要把它以前的收藏全部搬进来。** 搬：用浏览器，免费。不搬：从现在起只同步新的。
+4. **每天几点同步。** 推荐跟主账号一起，不用多建任务；也可以换个时间，单独建一个云端任务。
+
+**重复怎么算**：同一条推文（同一个作者发的同一条推文或文章）被两个账号都收藏了，库里只存一份，笔记里记上两个账号都收藏了。两个账号各自引用或转推了同一条原推，那是两条不同的推文，不算重复，都保留。
+
+每个账号有自己的 X 授权，互不覆盖；授权的账号和要同步的账号对不上时，同步会停下，一条都不写，不会把两个账号的收藏搅在一起。X 开发者 App 和额度两个账号共用，云端的密钥也是同一把，不用再粘贴。
 
 ---
 
@@ -459,9 +475,10 @@ alias xbrain="python3 $PWD/scripts/xbrain_cli.py"
 | `xbrain doctor` | 检查环境：Python、硬盘、`claude` 命令和登录状态 |
 | `xbrain init --vault <路径>` | 建五层目录、规则文件、配置 |
 | `xbrain status` | 是否初始化、存了几条、待评分几条、上次同步、引导进度 |
-| `xbrain x-login --client-id <ID>` | 浏览器授权 X，只读 |
-| `xbrain sync [--full] [--limit N] [--dry-run]` | 增量同步，连续 30 条已存才停 |
-| `xbrain import-capture [文件]` | 导入浏览器脚本存到「下载」里的 `cyberbrain-bookmarks-*.json` |
+| `xbrain x-login [--client-id <ID>] [--account new\|<账号>]` | 浏览器授权 X，只读；会认出授权的是哪个账号 |
+| `xbrain sync [--full] [--limit N] [--dry-run] [--account <账号>] [--baseline]` | 增量同步，这个账号连续 30 条已存才停；`--baseline` 只记下现有的、不导入 |
+| `xbrain import-capture [文件] [--account <账号>]` | 导入浏览器脚本存到「下载」里的 `cyberbrain-bookmarks-*.json`，核对是哪个账号的 |
+| `xbrain accounts [list\|add\|set\|split\|vaults]` | 连了哪些 X 账号、新账号设置到哪一步；`set <账号> --merge/--site/--full/--schedule`；`split` 给它单独建库 |
 | `xbrain import-web <文件>` | 导入 twitter-web-exporter 导出的 JSON |
 | `xbrain media` | 下载或补下载图片视频 |
 | `xbrain fill-articles [--dry-run]` | 用接口补全长文章正文 |
@@ -475,9 +492,9 @@ alias xbrain="python3 $PWD/scripts/xbrain_cli.py"
 | `xbrain weekly-data` / `xbrain weekly-render <spec.json>` | 周刊素材 / 渲染周刊 |
 | `xbrain memory [--mark-reported <id,...>]` | 管家的记忆：做没做过全量同步、定时、最近几次同步 |
 | `xbrain cloud-schedule [--time HH:MM] [--weekly on\|off] [--enabled on\|off]` | 设同步时间和周刊，换算成云端用的 UTC cron |
-| `xbrain cloud-prompt` | 云端定时任务的提示词 |
-| `xbrain cloud-run` / `xbrain cloud-finish` | 云端每天跑的两步：同步推送 / 评分后收尾、写同步日志 |
-| `xbrain cloud-token --copy-key` | 把 X 授权加密放进库，密钥复制到剪贴板 |
+| `xbrain cloud-prompt [--account <账号>]` | 云端定时任务的提示词（`--account`：单独时间的那个账号的任务） |
+| `xbrain cloud-run [--account <账号>]` / `xbrain cloud-finish` | 云端每天跑的两步：同步推送（默认同步主账号和所有「跟主账号一起」的账号）/ 评分后收尾、写同步日志 |
+| `xbrain cloud-token --copy-key [--account <账号>]` | 把 X 授权加密放进库，密钥复制到剪贴板 |
 | `xbrain mac-setup [--every-hours 0\|1\|3\|6\|12]` / `xbrain mac-pull` | 装 Mac 自动拉回（开机一次 + 每 N 小时，0 = 只开机）/ 马上拉一次 |
 | `xbrain videos push\|pull` | 视频上传到仓库发布附件 / 下载缺的视频 |
 | `xbrain backup [--setup --remote <地址>]` | 推到 GitHub 私有仓库（文字和图片） |
@@ -492,6 +509,7 @@ sh tests/run_all.sh
 ```
 
 - `tests/test_pipeline.py`：用假的 X 接口跑一遍全流程，不联网。覆盖全量同步、增量同步停在正确位置、浏览器导入、评分校验、生成笔记和网站。
+- `tests/test_accounts.py`：多个 X 账号。覆盖新账号识别、重复推文只存一份（引用、转推同一条原推不算重复）、每个账号的停止规则互不干扰、授权对不上时一条不写、学习站按账号筛选和单独学习站、云端一起同步和单独时间、单独建库。
 - `tests/test_site_ui.js`：用 Playwright 在真实浏览器里点学习站（需要 Node 和 `playwright`）。
 - GitHub Actions 每次推送都跑：macOS + Python 3.9，Ubuntu + Python 3.12。
 
