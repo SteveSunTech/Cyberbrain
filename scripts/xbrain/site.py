@@ -49,14 +49,42 @@ def site_record(it, root, site_dir):
         "text": it["text"], "thread": it["thread"], "quoted": it["quoted"],
         "is_article": bool(it["article"]), "article_title": art.get("title"), "article_text": art.get("text"),
         "thread_len": 1 + len(it["thread"]), "media": media, "thumb": thumb, "thumb_fb": thumb_fb, "note": note,
+        "accounts": it.get("accounts") or [],
     }
 
 
 def build_site(items, root=None):
+    """The learning site. One X account: one site, as before. More accounts: the main site shows the main account
+    and every account the user chose to show there (with a 收藏账号 filter); an account the user wanted on its own
+    gets 03_Output/site/<handle>/index.html with only its bookmarks. A post two accounts bookmarked appears once."""
+    from . import accounts as A
     root = root or vault_root()
+    groups = A.site_groups(root)
+    if len(A.all_accounts(root)) == 1:
+        return _build_one(items, root, layer("outputs", root) / "site", [])
+    main = None
+    for sub, accs in groups:
+        handles = {a.get("handle") for a in accs}
+        if any(a.get("role") == "primary" for a in accs):
+            handles.add("主账号")
+        keep = [it for it in items if not it.get("accounts") or handles & set(it["accounts"])]
+        out = _build_one(keep, root, layer("outputs", root) / "site" / sub if sub else layer("outputs", root) / "site",
+                         [a.get("handle") for a in accs if a.get("handle")])
+        if not sub:
+            main = out
+    return main
+
+
+def site_paths(root) -> list:
+    """Every learning site of this vault, main first (relative to the vault)."""
+    from . import accounts as A
+    base = layer("outputs", root).relative_to(root).as_posix() + "/site"
+    return [f"{base}/{sub}/index.html" if sub else f"{base}/index.html" for sub, _ in A.site_groups(root)]
+
+
+def _build_one(items, root, site_dir, handles):
     cfg = load_config(root)
     tax = taxonomy(root)
-    site_dir = layer("outputs", root) / "site"
     site_dir.mkdir(parents=True, exist_ok=True)
     recs = [site_record(it, root, site_dir) for it in items]
     for r in recs:  # the judgment can flag adult content the API did not
@@ -64,7 +92,12 @@ def build_site(items, root=None):
     tz = ZoneInfo(cfg.get("timezone") or "UTC")
     dates = sorted(r["created_at"][:10] for r in recs if r["created_at"])
     now = dt.datetime.now(tz).strftime("%Y-%m-%d %H:%M")
-    who = f"@{cfg['owner_handle']} 的 " if cfg.get("owner_handle") else ""
+    if len(handles) > 1:
+        who = "、".join(f"@{h}" for h in handles) + " 的 "
+    elif handles:
+        who = f"@{handles[0]} 的 "
+    else:
+        who = f"@{cfg['owner_handle']} 的 " if cfg.get("owner_handle") else ""
     meta = f"{who}{len(recs)} 条收藏"
     if dates:
         meta += f" · 帖子发布时间 {dates[0]} 至 {dates[-1]}"
@@ -75,6 +108,7 @@ def build_site(items, root=None):
         "topics": [t["name"] for t in tax["topics"]], "learn_types": tax["learn_types"],
         "dimensions": [list(d) for d in DIMENSIONS],
         "adult_count": sum(1 for r in recs if r["sensitive"]),
+        "accounts": handles if len(handles) > 1 else [],
         "items": recs,
     }
     tpl = (PLUGIN_ROOT / "templates" / "site" / "index.html").read_text(encoding="utf-8")

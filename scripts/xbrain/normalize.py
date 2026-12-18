@@ -134,17 +134,26 @@ def normalize(pid, root=None, rank=None):
     }
 
 
-def all_items(root=None, since=None):
-    """All normalized items in bookmark order (rank 1 = most recently bookmarked)."""
+def all_items(root=None, since=None, accounts=None):
+    """All normalized items in bookmark order (rank 1 = most recently bookmarked).
+    Each item lists the accounts that bookmarked it ("accounts": [handle, ...]). `accounts`: keep only
+    posts bookmarked by at least one of these accounts (for a site that shows only some accounts)."""
+    from . import accounts as A
     state = load_state(root)
+    accs = A.all_accounts(root)
+    multi = len(accs) > 1
     order = list(state["order"])
     known = set(order)
     order += sorted(i for i in existing_ids(root) if i not in known and "." not in i)
     out = []
     for rank, pid in enumerate(order, 1):
+        entry = state["known"].get(pid)
+        if accounts is not None and not any(A.owns(entry, a) for a in accounts):
+            continue
         it = normalize(pid, root, rank)
         if not it:
             continue
+        it["accounts"] = A.owner_handles(entry, accs) if multi else []
         if since and it["created_at"] and it["created_at"][:10] < since:
             continue
         out.append(it)

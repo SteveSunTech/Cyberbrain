@@ -8,7 +8,7 @@
 
 **一个 Claude Code 插件。装好后，管家「赛博大脑-X收藏管家」带你把 X 上的全部收藏搬进本地 Obsidian 知识库，逐条打分分类，写成互相链接的 wiki，生成一个能筛能搜的学习站，每天在云端自动同步新收藏、每周五出一期周刊，再从里面帮你写小红书、LinkedIn、X 的内容。**
 
-![version](https://img.shields.io/badge/version-0.10.0-blue?style=flat-square)
+![version](https://img.shields.io/badge/version-0.11.0-blue?style=flat-square)
 ![Claude Code plugin](https://img.shields.io/badge/Claude%20Code-plugin-blueviolet?style=flat-square)
 ![Python](https://img.shields.io/badge/Python-3.9%2B%20%C2%B7%20%E5%8F%AA%E7%94%A8%E6%A0%87%E5%87%86%E5%BA%93-green?style=flat-square)
 ![macOS](https://img.shields.io/badge/%E5%B7%B2%E6%B5%8B%E8%AF%95-macOS-lightgrey?style=flat-square)
@@ -36,7 +36,7 @@
 | 每次新收藏都得手动整理 | 每天在云端自动同步、打分、入库，电脑关着也照做；打开 Mac 自动拉回，弹通知告诉你进了什么 |
 | 好东西看完就忘 | 每周五自动出一期周刊，挑出这周最值得读的 4–6 条 |
 | 想做内容但不知道写什么 | 从你的收藏里挑选题，写成小红书 / LinkedIn / X 稿子，附逐条发布说明 |
-| 有好几个 X 账号 | 小号、工作号的收藏也能接进来，放一个库或分开放（v0.11.0，见[连接多个 X 账号](#9-连接多个-x-账号即将上线)） |
+| 有好几个 X 账号 | 小号、工作号的收藏也能接进来，放一个库或分开放（见[连接多个 X 账号](#9-连接多个-x-账号)） |
 
 一句话：**收藏、整理、出稿，一手包办。** 数据放在你自己的电脑和你自己的 GitHub 私有仓库里。
 
@@ -248,7 +248,7 @@ claude --plugin-dir ~/projects/Cyberbrain
 | 「把没抓全的推文串补上」 | 用你登录着的 Chrome 打开那几条，把作者后面的回复读回来，免费 |
 | 「把收集箱整理一下」 | 把 `00_Inbox/` 里你丢进来的链接、全文归档，有用的写进 wiki |
 | 「给库做个体检」 | 查断链、重复页面、数据错误，核对评分基准 |
-| 「再连一个 X 账号」 | 带你把小号、工作号接进来（v0.11.0，见[连接多个 X 账号](#9-连接多个-x-账号即将上线)） |
+| 「再连一个 X 账号」 | 带你把小号、工作号接进来，见[连接多个 X 账号](#9-连接多个-x-账号) |
 
 ---
 
@@ -264,7 +264,7 @@ claude --plugin-dir ~/projects/Cyberbrain
 | 6 | [周刊](#6-周刊每周五一期) | 每周五一期网页周刊 |
 | 7 | [写内容](#7-写内容小红书--linkedin--x) | 小红书、LinkedIn、X 推文串、X 长文章，附发布说明 |
 | 8 | [备份](#8-备份你的-github-私有仓库就是备份) | 整个库都在你的 GitHub 私有仓库里 |
-| 9 | [多个 X 账号](#9-连接多个-x-账号即将上线) | 小号、工作号也接进来（v0.11.0，还没合并） |
+| 9 | [多个 X 账号](#9-连接多个-x-账号) | 小号、工作号也接进来，放一个库或分开放 |
 | 10 | [收集箱和问收藏](#10-收集箱和问收藏) | X 以外的资料也能归档；直接问你的收藏 |
 
 ### 1. 同步：一条不漏
@@ -310,7 +310,7 @@ claude --plugin-dir ~/projects/Cyberbrain
 
 - 一个单文件网页（`03_Output/site/index.html`），数据内嵌在里面，图片视频走本地路径，断网也能看。双击就能打开，或者跟管家说「打开学习站」。每次同步拉回来后自动更新。
 - **大搜索框在页面中间**，下面一排「快速看」：S/A 级、收藏最多的几个主题，点一下就筛好。往下翻时搜索框收进顶栏，随时能搜。按 `/` 键直接跳到搜索框。搜标题、结论、正文、长文、作者、主题，多个词同时满足。
-- **左边是筛选栏**：评级、主题、发帖时间（年和月）、学什么、作者，每项后面都有条数；选了一个，其他条数跟着变，没结果的选项变灰。「选项」里有只看未读、显示已过时、显示成人内容。选中的条件在上方排成一行，可以一个个点掉，或者「全部清除」。手机上点「筛选」按钮从侧边滑出来。
+- **左边是筛选栏**：评级、主题、发帖时间（年和月）、学什么、作者（连了多个 X 账号的还有「收藏账号」），每项后面都有条数；选了一个，其他条数跟着变，没结果的选项变灰。「选项」里有只看未读、显示已过时、显示成人内容。选中的条件在上方排成一行，可以一个个点掉，或者「全部清除」。手机上点「筛选」按钮从侧边滑出来。
 - **右边是收藏**：卡片（像图钉墙一样按列排）或列表两种看法，会记住你上次选的。页面标题跟着你的筛选变。
 - **排序**：收藏顺序 / 最爆（点赞 + 收藏 + 2×转发 + 引用）/ 评分最高 / 最新。
 - **点开一条**：评分表和每项点评、毒点扣分、一句话结论、全文（回复串、长文、引用）、图片视频，可以「在 X 打开」「在 Obsidian 打开」或「复制链接」。
@@ -358,9 +358,9 @@ flowchart LR
 - 没开每天同步、只想备份的话：`xbrain backup --setup --remote <你的私有仓库地址>` 设置一次，以后 `xbrain backup` 推一次。单个超过 50 MB 的文件会自动排除（视频走 `xbrain videos push`）。
 - 换电脑时把这个仓库克隆下来就是你的全部内容，见[常见问题](#常见问题)。
 
-### 9. 连接多个 X 账号（即将上线）
+### 9. 连接多个 X 账号
 
-> **状态**：这个功能在 v0.11.0 里，代码写好了也有测试（[PR #10](https://github.com/SteveSunTech/Cyberbrain/pull/10)），**还没合并进正式版**。合并之后更新插件就能用。还没有用真实的第二个账号试过。
+> v0.11.0 新功能。目前还没有用真实的第二个账号试过，遇到问题直接跟管家说。
 
 你有小号、工作号，想把它们的收藏也放进来，跟管家说「再连一个 X 账号」就行。你不说，管家也会发现：授权或搬收藏时，如果浏览器里登录的不是主账号，它会停下来告诉你「发现新账号 @xxx，这是你连接的第二个 X 账号」，什么都不先动。
 
@@ -532,9 +532,10 @@ alias xbrain="python3 $PWD/scripts/xbrain_cli.py"
 | `xbrain doctor` | 检查环境：Python、硬盘、`claude` 命令和登录状态 |
 | `xbrain init --vault <路径>` | 建五层目录、规则文件、配置 |
 | `xbrain status` | 是否初始化、存了几条、待评分几条、上次同步、引导进度 |
-| `xbrain x-login --client-id <ID>` | 浏览器授权 X，只读 |
-| `xbrain sync [--full] [--limit N] [--dry-run]` | 增量同步，连续 30 条已存才停 |
-| `xbrain import-capture [文件]` | 导入浏览器脚本存到「下载」里的 `cyberbrain-bookmarks-*.json` |
+| `xbrain x-login [--client-id <ID>] [--account new\|<账号>]` | 浏览器授权 X，只读；会认出授权的是哪个账号 |
+| `xbrain sync [--full] [--limit N] [--dry-run] [--account <账号>] [--baseline]` | 增量同步，这个账号连续 30 条已存才停；`--baseline` 只记下现有的、不导入 |
+| `xbrain import-capture [文件] [--account <账号>]` | 导入浏览器脚本存到「下载」里的 `cyberbrain-bookmarks-*.json`，核对是哪个账号的 |
+| `xbrain accounts [list\|add\|set\|split\|vaults]` | 连了哪些 X 账号、新账号设置到哪一步；`set <账号> --merge/--site/--full/--schedule`；`split` 给它单独建库 |
 | `xbrain import-web <文件>` | 导入 twitter-web-exporter 导出的 JSON |
 | `xbrain media` | 下载或补下载图片视频 |
 | `xbrain fill-articles [--dry-run]` | 用接口补全长文章正文 |
@@ -551,9 +552,9 @@ alias xbrain="python3 $PWD/scripts/xbrain_cli.py"
 | `xbrain weekly on\|off\|status` | 开关周刊，看下一期是第几期 |
 | `xbrain memory [--mark-reported <id,...>]` | 管家的记忆：做没做过全量同步、定时、最近几次同步 |
 | `xbrain cloud-schedule [--time HH:MM] [--weekly on\|off] [--enabled on\|off]` | 设同步时间和周刊，换算成云端用的 UTC cron |
-| `xbrain cloud-prompt` | 云端定时任务的提示词 |
-| `xbrain cloud-run` / `xbrain cloud-finish` | 云端每天跑的两步：同步推送 / 评分后收尾、写同步日志 |
-| `xbrain cloud-token --copy-key` | 把 X 授权加密放进库，密钥复制到剪贴板 |
+| `xbrain cloud-prompt [--account <账号>]` | 云端定时任务的提示词（`--account`：单独时间的那个账号的任务） |
+| `xbrain cloud-run [--account <账号>]` / `xbrain cloud-finish` | 云端每天跑的两步：同步推送（默认同步主账号和所有「跟主账号一起」的账号）/ 评分后收尾、写同步日志 |
+| `xbrain cloud-token --copy-key [--account <账号>]` | 把 X 授权加密放进库，密钥复制到剪贴板 |
 | `xbrain mac-setup [--every-hours 0\|1\|3\|6\|12]` / `xbrain mac-pull` | 装 Mac 自动拉回（开机一次 + 每 N 小时，0 = 只开机）/ 马上拉一次 |
 | `xbrain videos push\|pull` | 视频上传到仓库发布附件 / 下载缺的视频 |
 | `xbrain backup [--setup --remote <地址>]` | 推到 GitHub 私有仓库（文字和图片） |
@@ -567,18 +568,6 @@ alias xbrain="python3 $PWD/scripts/xbrain_cli.py"
 
 </details>
 
-<details>
-<summary>v0.11.0（多账号，PR #10 合并后）新增和变化的命令</summary>
-
-| 命令 | 作用 |
-| --- | --- |
-| `xbrain accounts [list\|add\|set\|split\|vaults]` | 连了哪些 X 账号、新账号设置到哪一步；`set <账号> --merge/--site/--full/--schedule`；`split` 给它单独建库 |
-| `xbrain x-login [--account new\|<账号>]` | 授权时认出是哪个账号 |
-| `xbrain sync [--account <账号>] [--baseline]` | 同步指定账号；`--baseline` 只记下现有的、不导入 |
-| `xbrain import-capture [文件] [--account <账号>]` | 导入时核对是哪个账号的收藏 |
-| `xbrain cloud-run / cloud-prompt / cloud-token [--account <账号>]` | 单独时间同步的那个账号用 |
-
-</details>
 
 ---
 
@@ -589,6 +578,7 @@ sh tests/run_all.sh
 ```
 
 - `tests/test_pipeline.py`：用假的 X 接口跑一遍全流程，不联网。覆盖全量同步、增量同步停在正确位置、浏览器导入、评分校验、生成笔记和网站。
+- `tests/test_accounts.py`：多个 X 账号。覆盖新账号识别、重复推文只存一份（引用、转推同一条原推不算重复）、每个账号的停止规则互不干扰、授权对不上时一条不写、学习站按账号筛选和单独学习站、云端一起同步和单独时间、单独建库。
 - `tests/test_cloud.py`：每天的云端同步 → GitHub → Mac 拉回，和管家的记忆。用假的 X 接口、假的 GitHub 和本地 git 仓库，不联网。
 - `tests/test_site_ui.js`：用 Playwright 在真实浏览器里点学习站（需要 Node 和 `playwright`）。
 - GitHub Actions 每次推送都跑：macOS + Python 3.9，Ubuntu + Python 3.12。

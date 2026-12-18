@@ -303,6 +303,7 @@ dialog.lightbox img{max-width:94vw;max-height:92vh;border-radius:8px;cursor:zoom
     <div class="group"><div class="ghead">发帖时间</div><div class="opts" id="f-year"></div><div class="months" id="f-month" hidden></div></div>
     <div class="group"><div class="ghead">学什么</div><div class="opts" id="f-learn"></div></div>
     <div class="group"><div class="ghead">作者</div><div class="opts" id="f-author"></div><button class="morebtn" id="authmore"></button></div>
+    <div class="group" id="g-account" hidden><div class="ghead">收藏账号</div><div class="opts" id="f-account"></div></div>
     <div class="group"><div class="ghead">选项</div>
       <label class="toggle"><input type="checkbox" id="unread"> 只看未读</label>
       <label class="toggle"><input type="checkbox" id="outdated"> 显示已过时</label>
@@ -352,7 +353,7 @@ const $ = s => document.querySelector(s);
 const GL = {S:'S 级 · 必读',A:'A 级 · 值得看',B:'B 级 · 鸡肋',C:'C 级 · 可跳过'};
 const GC = {S:'var(--S)',A:'var(--A)',B:'var(--B)',C:'var(--C)',none:'var(--line)'};
 const SORTS = [['saved','收藏顺序'],['hot','最爆'],['score','评分最高'],['new','最新']];
-const st = {q:'',sort:'saved',grade:null,topic:null,year:null,month:null,learn:null,author:null,unread:false,adult:false,outdated:false};
+const st = {q:'',sort:'saved',grade:null,topic:null,year:null,month:null,learn:null,author:null,account:null,unread:false,adult:false,outdated:false};
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num = n => !n ? '0' : n >= 1e4 ? (n/1e4).toFixed(n >= 1e5 ? 0 : 1)+'万' : n >= 1e3 ? (n/1e3).toFixed(1)+'k' : String(n);
 const day = s => s ? s.slice(0,10) : '';
@@ -388,12 +389,14 @@ function base(skip){
     (skip==='year' || !st.year || it.year===st.year) &&
     (skip==='month' || !st.month || it.month===st.month) &&
     (skip==='learn' || !st.learn || it.learn_type===st.learn) &&
-    (skip==='author' || !st.author || it.author===st.author));
+    (skip==='author' || !st.author || it.author===st.author) &&
+    (skip==='account' || !st.account || (it.accounts||[]).includes(st.account)));
 }
-const keyOf = (it, k) => k==='grade' ? (it.grade||'none') : k==='learn' ? it.learn_type : it[k];
+const keyOf = (it, k) => k==='grade' ? (it.grade||'none') : k==='learn' ? it.learn_type : k==='account' ? (it.accounts||[]) : it[k];
+const MULTI = (D.accounts||[]).length > 1;   // more than one X account shown on this site
 function facet(el, k, values, label, cls, all='全部'){
   const pool = base(k), counts = {};
-  pool.forEach(it => { const v = keyOf(it,k); if (v) counts[v] = (counts[v]||0)+1; });
+  pool.forEach(it => { const v = keyOf(it,k); (Array.isArray(v) ? v : [v]).forEach(x => { if (x) counts[x] = (counts[x]||0)+1; }); });
   const btn = (v, text, n) => `<button class="opt ${cls&&v?cls:''}${v?'':' all'}" ${cls&&v?`style="--c:${GC[v]}"`:''} aria-pressed="${st[k]===v}" data-k="${k}" data-v="${esc(v??'')}" ${n===0&&st[k]!==v?'disabled':''} title="${esc(text)}"><span class="t">${esc(text)}</span><span class="n">${n}</span></button>`;
   const opts = values.filter(v => counts[v] || st[k]===v);
   el.innerHTML = (all ? btn(null, all, pool.length) : '') + opts.map(v => btn(v, label ? label(v) : v, counts[v]||0)).join('');
@@ -455,15 +458,17 @@ function render(keepHash){
   if (st.author && !shownAuthors.includes(st.author)) shownAuthors.push(st.author);
   facet($('#f-author'),'author',shownAuthors, v => '@'+v, null, '全部作者');
   $('#authmore').hidden = authors.length <= AUTH_N;
+  $('#g-account').hidden = !MULTI;
+  if (MULTI) facet($('#f-account'),'account',D.accounts, v => '@'+v, null, '全部账号');
   $('#authmore').textContent = authorsOpen ? '收起 ▴' : `展开前 ${authors.length} 位 ▾`;
   view = base(null).sort(SORTFN[st.sort]); shown = 0; cardEls = []; grid.innerHTML = ''; more();
   $('#count').textContent = `共 ${view.length} 条`;
   $('#total').textContent = view.length < items.length ? ` · 全部 ${items.length} 条` : '';
   $('#count2').textContent = `共 ${view.length} 条`;
-  $('#title').textContent = st.topic || (st.grade ? (st.grade==='none' ? '未评分' : GL[st.grade]) : st.learn || (st.author ? '@'+st.author : st.month ? `${st.month.slice(0,4)} 年 ${+st.month.slice(5)} 月` : st.year ? st.year+' 年' : '全部收藏'));
+  $('#title').textContent = st.topic || (st.grade ? (st.grade==='none' ? '未评分' : GL[st.grade]) : st.learn || (st.author ? '@'+st.author : st.account ? '@'+st.account+' 的收藏' : st.month ? `${st.month.slice(0,4)} 年 ${+st.month.slice(5)} 月` : st.year ? st.year+' 年' : '全部收藏'));
   $('#sort').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', st.sort===b.dataset.v));
   $('#empty').hidden = view.length > 0;
-  const labels = {grade:v=>v==='none'?'未评分':GL[v], topic:v=>v, year:v=>v+' 年', month:v=>+v.slice(5)+' 月', learn:v=>v, author:v=>'@'+v};
+  const labels = {grade:v=>v==='none'?'未评分':GL[v], topic:v=>v, year:v=>v+' 年', month:v=>+v.slice(5)+' 月', learn:v=>v, author:v=>'@'+v, account:v=>'@'+v+' 的收藏'};
   const act = Object.keys(labels).filter(k=>st[k]).map(k=>`<button data-clear="${k}" aria-label="移除筛选">${esc(labels[k](st[k]))}</button>`);
   if (st.q) act.unshift(`<button data-clear="q">“${esc(st.q)}”</button>`);
   if (st.unread) act.push(`<button data-clear="unread">只看未读</button>`);
@@ -495,7 +500,7 @@ function scoreCard(it){
 }
 function openAt(i){
   const it = view[i]; if (!it) return; cur = i;
-  $('#rwho').innerHTML = `${avatar(it,34)}<div style="min-width:0"><div class="nm">${esc(it.name||it.author)}</div><div class="hd">@${esc(it.author)} · ${day(it.created_at)}${it.retweeted_by?` · 经 @${esc(it.retweeted_by)} 转推`:''}</div></div>`;
+  $('#rwho').innerHTML = `${avatar(it,34)}<div style="min-width:0"><div class="nm">${esc(it.name||it.author)}</div><div class="hd">@${esc(it.author)} · ${day(it.created_at)}${it.retweeted_by?` · 经 @${esc(it.retweeted_by)} 转推`:''}${MULTI&&(it.accounts||[]).length>1?` · ${it.accounts.map(a=>'@'+esc(a)).join('、')} 都收藏了`:''}</div></div>`;
   $('#rbadge').innerHTML = badge(it, true);
   const media = it.media || [];
   const cover = media.find(m => m.type==='photo');
@@ -539,7 +544,7 @@ document.addEventListener('click', e => {
   const b = e.target.closest('[data-k]');
   if (b){ const k=b.dataset.k, v=b.dataset.v||null; st[k] = k==='sort' ? v : (st[k]===v ? null : v); if (k==='year') st.month=null; render(); if (window.scrollY > 200) window.scrollTo({top:0}); return; }
   const c = e.target.closest('[data-clear]');
-  if (c){ const k = c.dataset.clear; if (k==='all') Object.assign(st,{q:'',grade:null,topic:null,year:null,month:null,learn:null,author:null,unread:false}); else st[k] = typeof st[k]==='boolean' ? false : (k==='q' ? '' : null); if (k==='year') st.month=null; syncInputs(); render(); return; }
+  if (c){ const k = c.dataset.clear; if (k==='all') Object.assign(st,{q:'',grade:null,topic:null,year:null,month:null,learn:null,author:null,account:null,unread:false}); else st[k] = typeof st[k]==='boolean' ? false : (k==='q' ? '' : null); if (k==='year') st.month=null; syncInputs(); render(); return; }
   const card = e.target.closest('.card'); if (card && !e.target.closest('a')) openId(card.dataset.id);
 });
 document.addEventListener('keydown', e => {
@@ -568,7 +573,7 @@ $('#sideclose').addEventListener('click', closeSide);
 $('#scrim').addEventListener('click', closeSide);
 let authorsOpen = false;
 $('#authmore').addEventListener('click', () => { authorsOpen = !authorsOpen; render(true); });
-$('#home').addEventListener('click', e => { e.preventDefault(); Object.assign(st,{q:'',grade:null,topic:null,year:null,month:null,learn:null,author:null,unread:false}); syncInputs(); render(); window.scrollTo({top:0}); });
+$('#home').addEventListener('click', e => { e.preventDefault(); Object.assign(st,{q:'',grade:null,topic:null,year:null,month:null,learn:null,author:null,account:null,unread:false}); syncInputs(); render(); window.scrollTo({top:0}); });
 // card or list view, remembered on this computer
 const LAYOUT_KEY = 'xbrain-layout';
 const setLayout = v => { grid.classList.toggle('list', v==='list'); relayout(); $('#layout').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.layout===v)); localStorage.setItem(LAYOUT_KEY, v); };

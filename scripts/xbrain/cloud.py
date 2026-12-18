@@ -84,6 +84,11 @@ def summary_line(root: Path, rec: dict) -> str:
     if rec.get("credits_depleted"):
         return f"{when} X 接口额度用完了，这次没拉到新收藏。充值后下一次会自动补上。"
     s = f"{when} 新增 {rec.get('new', 0)} 条收藏"
+    accs = rec.get("accounts") or []
+    if len(accs) > 1:
+        s += "（" + "，".join(f"@{a['handle']} {a.get('new', 0)}" for a in accs) + "）"
+    elif len(accs) == 1 and rec.get("only_account"):
+        s = f"{when} @{accs[0]['handle']} 新增 {rec.get('new', 0)} 条收藏"
     g = rec.get("grades")
     if g and any(g.values()):
         s += "，" + " / ".join(f"{k} {v}" for k, v in g.items() if v)
@@ -107,6 +112,13 @@ def report(root: Path, rec: dict) -> str:
                      "下一次定时同步会从断点接着补，不会漏。")
     else:
         lines.append(f"- 新收藏：{rec.get('new', 0)} 条")
+    accs = rec.get("accounts") or []
+    if len(accs) > 1 or rec.get("only_account"):
+        for a in accs:
+            line = f"  · @{a['handle']}：" + ("出错了，" + a["error"] if a.get("error") else f"新增 {a.get('new', 0)} 条")
+            if a.get("already_in_vault"):
+                line += f"，另有 {a['already_in_vault']} 条别的账号已经收藏过，没有重复存，只记上了它也收藏了"
+            lines.append(line)
     g = rec.get("grades")
     if g and any(g.values()):
         lines.append("- 评分：" + " / ".join(f"{k} 级 {v} 条" for k, v in g.items()))
@@ -172,6 +184,15 @@ def butler_memory(root: Path) -> dict:
         "unreported_runs": [{"id": r["id"], "report": report(root, r)} for r in unreported[-7:]],
         "credits_depleted": bool(runs and runs[-1].get("credits_depleted")),
     })
+    from . import accounts as A
+    accs = A.summary(root)
+    out["accounts"] = accs
+    setup = [a for a in accs if a.get("role") != "primary" and a.get("status") == "pending"]
+    if setup:
+        out["account_setup"] = setup[0]
+    others = [v for v in A.known_vaults() if Path(v["path"]).resolve() != Path(root).resolve()]
+    if others:
+        out["other_vaults"] = others
     weekly = sorted((layer("outputs", root) / "03_周刊").glob("*.html")) if (layer("outputs", root) / "03_周刊").exists() else []
     if weekly:
         out["latest_weekly"] = weekly[-1].relative_to(root).as_posix()
@@ -182,6 +203,14 @@ def butler_memory(root: Path) -> dict:
         rules.append("开场先讲 unreported_runs 里最近几次同步的情况（没有就用 recent_runs 一句话带过），再问今天想做什么。")
         if not c.get("enabled"):
             rules.append("云端定时同步还没设置：讲完同步情况后，用一句话问一次要不要设置（走第 6 步），用户说不要就记下，不再追问。")
+    if len(accs) > 1 or setup:
+        main = accs[0].get("handle")
+        rules.append(f"这个库连了 {len(accs)} 个 X 账号，主账号是 @{main}。全量同步只针对还在设置中的新账号、只拉那一个账号，"
+                     "主账号绝不重做全量。")
+    if setup:
+        a = setup[0]
+        rules.append(f"@{a['handle']} 还没设置完（下一步：{a['next_step_label']}）。讲完同步情况后，"
+                     "按「连接另一个 X 账号」从这一步接着做，不要从头问。")
     out["rules"] = rules
     return out
 
@@ -215,7 +244,9 @@ def cron_for(root: Path, hhmm: str) -> dict:
 
 
 def set_schedule(root: Path, hhmm: str | None, weekly: bool | None = None, trigger_id: str | None = None,
-                 enabled: bool | None = None) -> dict:
+                 enabled: bool | None = None, account: str | None = None) -> dict:
+    if account:
+        return _set_account_schedule(root, account, hhmm, trigger_id, enabled)
     cfg = load_config(root)
     c = cfg.setdefault("cloud", {})
     if hhmm:
@@ -235,10 +266,53 @@ def set_schedule(root: Path, hhmm: str | None, weekly: bool | None = None, trigg
     return c
 
 
-def cloud_prompt(root: Path) -> str:
-    """The prompt of the cloud scheduled task (also shown to the user when it is created)."""
+def _set_account_schedule(root, account, hhmm, trigger_id, enabled):
+    """An extra account with a sync time of its own: a second cloud task that runs `cloud-run --account <handle>`."""
+    from . import accounts as A
+    acct = A.resolve(root, account)
+    if acct.get("role") == "primary":
+        raise SystemExit("主账号的时间直接用 cloud-schedule --time，不加 --account")
+    c = dict(acct.get("cloud") or {})
+    if hhmm:
+        dt.time.fromisoformat(hhmm)
+        c["time"] = hhmm
+        c.update(cron_for(root, hhmm))
+    if trigger_id is not None:
+        c["trigger_id"] = trigger_id
+    if enabled is not None:
+        c["enabled"] = enabled
+    sched = "own" if c.get("enabled", True) else "off"
+    acct = A.update(root, acct, cloud=c, schedule=sched)
+    A.finish_if_done(root, acct)
+    return dict(c, account=acct.get("handle"), schedule=sched)
+
+
+def accounts_to_sync(root: Path, account: str | None = None) -> list:
+    """The accounts one nightly task syncs. The main task: the main account and every account that syncs with it.
+    A task made for one account (`--account`): only that one."""
+    from . import accounts as A
+    if account:
+        return [A.resolve(root, account)]
+    return [a for a in A.all_accounts(root) if a.get("role") == "primary"
+            or (a.get("merge") == "merge" and a.get("status") in ("active", "pending") and a.get("schedule") == "with_main")]
+
+
+def cloud_prompt(root: Path, account: str | None = None) -> str:
+    """The prompt of the cloud scheduled task (also shown to the user when it is created).
+    account: a task of its own for one extra account (it syncs only that account and makes no weekly issue)."""
+    from . import accounts as A
     tpl = (PLUGIN_ROOT / "templates" / "cloud" / "daily-prompt.md").read_text(encoding="utf-8")
-    return tpl.replace("{{CLI}}", "python3 Cyberbrain/scripts/xbrain_cli.py")
+    if account:
+        acct = A.resolve(root, account)
+        run = f"cloud-run --account {acct.get('handle')}"
+        scope = (f"这个任务只同步 X 账号 @{acct.get('handle')}（它有自己的同步时间）。主账号和周刊由另一个定时任务做，"
+                 "这里不做周刊。")
+    else:
+        run = "cloud-run"
+        names = [f"@{a.get('handle')}" for a in accounts_to_sync(root) if a.get("handle")]
+        scope = ("这个任务同步这些 X 账号：" + "、".join(names) + "。同一条推文被几个账号收藏，只存一份。") if len(names) > 1 else ""
+    return (tpl.replace("{{CLI}}", "python3 Cyberbrain/scripts/xbrain_cli.py")
+               .replace("{{RUN}}", run).replace("{{SCOPE}}\n\n", scope + "\n\n" if scope else ""))
 
 
 # ---------- cloud side ----------
@@ -268,8 +342,9 @@ def _commit_push(root: Path, msg: str) -> bool:
     return bool(r.get("pushed") or not r.get("committed"))
 
 
-def cloud_run(root: Path) -> dict:
-    """Step one of the nightly task: everything that needs no judgment. Never raises; the record says what happened."""
+def cloud_run(root: Path, account: str | None = None) -> dict:
+    """Step one of the nightly task: everything that needs no judgment. Never raises; the record says what happened.
+    Syncs every account this task is for (accounts_to_sync); one account failing never stops the others."""
     from . import brain, normalize, site, videos
     from .sync import refetch_media, sync
     from .x_api import XApiError
@@ -278,17 +353,43 @@ def cloud_run(root: Path) -> dict:
            "started_at": _now().isoformat(), "where": "cloud", "status": "running"}
     rec["start_commit"] = _git(root, "rev-parse", "HEAD").stdout.strip()
     save_run(root, rec)
+    if account:
+        rec["only_account"] = account
     try:
         cfg = load_config(root)
-        try:
-            r = sync(root=root)
-            rec["new"] = r.get("new", 0)
-            if r.get("credits_depleted"):
-                rec["credits_depleted"] = True
-        except XApiError as e:
-            if e.status != 402:
-                raise
-            rec["new"], rec["credits_depleted"] = 0, True
+        from . import accounts as A
+        todo = accounts_to_sync(root, account)
+        rec["new"], per = 0, []
+        for acct in todo:
+            one = {"handle": acct.get("handle") or "主账号"}
+            per.append(one)
+            if rec.get("credits_depleted"):          # the X credits are shared by every account of the same X app
+                one["credits_depleted"] = True
+                continue
+            try:
+                r = sync(root=root, account=None if acct.get("role") == "primary" else (acct.get("id") or acct.get("handle")))
+                one["new"], one["already_in_vault"] = r.get("new", 0), r.get("already_in_vault", 0)
+                rec["new"] += one["new"]
+                if r.get("credits_depleted"):
+                    rec["credits_depleted"] = one["credits_depleted"] = True
+            except XApiError as e:
+                if e.status != 402:
+                    if len(todo) == 1:
+                        raise
+                    one["error"] = str(e)[:200]
+                    continue
+                rec["credits_depleted"] = one["credits_depleted"] = True
+            except SystemExit as e:
+                if len(todo) == 1:
+                    raise
+                one["error"] = f"{e.code}"[:200]
+        if len(todo) > 1 or account:
+            rec["accounts"] = per
+        errs = [f"@{p['handle']}：{p['error']}" for p in per if p.get("error")]
+        if errs and len(errs) == len(per):
+            rec["error"] = "；".join(errs)[:300]
+        elif errs:
+            rec["account_errors"] = errs
         if rec.get("credits_depleted"):
             write_json(credits_path(root), {"at": _now().isoformat(), "bookmarks_blocked": not rec["new"]})
         else:
@@ -300,7 +401,7 @@ def cloud_run(root: Path) -> dict:
         brain.write_topic_pages(items, root)
         site.build_site(items, root)
         rec["pending"] = sum(1 for it in items if not brain.get_judgment(it["id"], root))
-        due, w = weekly_due(root)
+        due, w = weekly_due(root) if not account else (False, None)
         if due:
             rec["weekly_issue"] = w["issue"]
             rec["weekly_range"] = w
@@ -499,8 +600,20 @@ def mac_pull(root: Path, with_videos: bool = True) -> dict:
     return out
 
 
-def launch_agent_path() -> Path:
-    return Path.home() / "Library" / "LaunchAgents" / f"{LAUNCH_LABEL}.plist"
+def launch_label(root: Path | None = None) -> str:
+    """One pull task per vault. The main vault keeps the old name; a vault split off for another X account
+    gets its own, so setting it up never replaces the main one."""
+    from . import accounts as A
+    if root is None:
+        return LAUNCH_LABEL
+    p = A.primary(root)
+    if p.get("split_from"):
+        return f"{LAUNCH_LABEL}.{A.slug(p.get('handle')) or Path(root).name}"
+    return LAUNCH_LABEL
+
+
+def launch_agent_path(root: Path | None = None) -> Path:
+    return Path.home() / "Library" / "LaunchAgents" / f"{launch_label(root)}.plist"
 
 
 def launch_agent_plist(root: Path, python: str = sys.executable, hours: int = DEFAULT_PULL_HOURS) -> str:
@@ -511,7 +624,7 @@ def launch_agent_plist(root: Path, python: str = sys.executable, hours: int = DE
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>Label</key><string>{LAUNCH_LABEL}</string>
+  <key>Label</key><string>{launch_label(root)}</string>
   <key>ProgramArguments</key>
   <array><string>{python}</string><string>{CLI}</string><string>mac-pull</string></array>
   <key>EnvironmentVariables</key>
@@ -538,9 +651,11 @@ def mac_setup(root: Path, install: bool = True, hours: int | None = None) -> dic
     from . import autosync
     s = autosync.load_settings()
     s["enabled"], s["weekly"] = False, False
-    s["vault"] = str(root)
+    from . import accounts as A
+    if not A.primary(root).get("split_from") or not s.get("vault"):
+        s["vault"] = str(root)          # the machine's default vault stays the main one
     autosync.save_settings(s)
-    p = launch_agent_path()
+    p = launch_agent_path(root)
     out = {"plist": str(p), "old_autosync": "off", "pull_hours": hours,
            "pull": "只在开机时" if not hours else f"开机时一次，之后 Mac 开着每 {hours} 小时一次"}
     if install:

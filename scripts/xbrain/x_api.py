@@ -44,8 +44,9 @@ def _post_form(url, data, client_id):
         raise XApiError(e.code, e.read().decode("utf-8", "replace"))
 
 
-def login(client_id: str, port: int = 8765) -> dict:
-    """Open the browser for the user to approve read-only bookmark access."""
+def login(client_id: str, port: int = 8765, store: bool = True) -> dict:
+    """Open the browser for the user to approve read-only bookmark access.
+    store=False: return the token without saving it, so the caller can first check which account approved."""
     verifier = secrets.token_urlsafe(64)[:96]
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
     state = secrets.token_urlsafe(16)
@@ -85,15 +86,30 @@ def login(client_id: str, port: int = 8765) -> dict:
     }, client_id)
     tok["obtained_at"] = int(time.time())
     tok["client_id"] = client_id
-    from . import tokenstore
-    tokenstore.save(tok)
+    if store:
+        from . import tokenstore
+        tokenstore.save(tok)
     return tok
+
+
+def me_for(tok: dict) -> dict:
+    """Who a fresh token belongs to, before it is saved anywhere."""
+    req = urllib.request.Request(API + "/2/users/me?user.fields=username,name")
+    req.add_header("Authorization", "Bearer " + tok["access_token"])
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return json.loads(r.read())["data"]
+    except urllib.error.HTTPError as e:
+        raise XApiError(e.code, e.read().decode("utf-8", "replace"))
 
 
 def _token() -> dict:
     from . import tokenstore
     tok = tokenstore.load()
     if not tok:
+        a = tokenstore.CURRENT
+        if a and a.get("role") != "primary":
+            raise SystemExit(f"@{a.get('handle')} 还没有授权。先运行: xbrain x-login --account {a.get('handle')}")
         raise SystemExit("还没有登录 X。先运行: xbrain x-login")
     if time.time() > tok["obtained_at"] + tok.get("expires_in", 7200) - 120:
         new = _post_form(TOKEN_URL, {

@@ -20,6 +20,21 @@ if (!file) { console.error('usage: node tests/test_site_ui.js <site/index.html>'
   const total = await count();
   check(total > 0, `site lists bookmarks (${total})`);
 
+  // more than one X account: a 收藏账号 filter; one account: no such group
+  const accts = await page.evaluate(() => JSON.parse(document.getElementById('data').textContent).accounts || []);
+  if (accts.length > 1) {
+    check(await page.isVisible('#g-account'), `收藏账号 filter shown (${accts.join(', ')})`);
+    const opt = page.locator(`#f-account [data-v="${accts[1]}"]`);
+    await opt.click(); await settle();
+    const n = await count();
+    check(n > 0 && n < total, `picking @${accts[1]} shows only its bookmarks (${n} of ${total})`);
+    check((await page.textContent('#title')).includes('@' + accts[1]), 'title names the account');
+    await opt.click(); await settle();
+    check(await count() === total, 'clicking the account again shows all');
+  } else {
+    check(!(await page.isVisible('#g-account')), 'one account: no 收藏账号 filter');
+  }
+
   // search: typing filters, Backspace edits, the clear (x) button empties and restores the list
   await page.click('#q');
   await page.keyboard.type('zzzz-no-such-word');
