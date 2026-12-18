@@ -329,7 +329,7 @@ assert not load_state(NV)["known"] and cloud.butler_memory(NV)["mode"] == "first
 assert tokenstore.load(A.primary(NV), NV)["access_token"].startswith("tok-99")
 assert tokenstore.load(A.primary(V), V)["access_token"].startswith("tok-42"), "the main vault keeps its own token"
 assert cloud.launch_label(NV) != cloud.launch_label(V) == "com.cyberbrain.pull"
-assert [v["path"] for v in A.known_vaults()] == [str(V), str(NV)] and A.known_vaults()[0]["main"]
+assert [v["path"] for v in A.known_vaults()] == [str(V.resolve()), str(NV.resolve())] and A.known_vaults()[0]["main"]
 try:
     S.sync(account="carol_c", root=V)
     raise AssertionError("an account with a vault of its own is not synced into the main vault")
@@ -340,7 +340,7 @@ os.environ["XBRAIN_VAULT"] = str(NV)
 BOOKMARKS["99"] = [post(9001)]
 S.sync(full=True, root=NV)
 assert list(load_state(NV)["known"]) == ["9001"] and "9001" not in load_state(V)["known"]
-assert cloud.butler_memory(NV)["other_vaults"][0]["path"] == str(V)
+assert cloud.butler_memory(NV)["other_vaults"][0]["path"] == str(V.resolve())
 os.environ["XBRAIN_VAULT"] = str(V)
 # a capture of carol_c's bookmarks in the main vault is refused: they belong to her own vault
 try:

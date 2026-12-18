@@ -322,7 +322,8 @@ def known_vaults() -> list:
 
 
 def register_vault(root: Path, handle: str | None = None, main: bool | None = None):
-    vs = [v for v in known_vaults() if Path(v["path"]) != Path(root)]
+    root = Path(root).expanduser().resolve()       # one spelling per folder (macOS: /var is /private/var)
+    vs = [v for v in known_vaults() if Path(v["path"]).expanduser().resolve() != root]
     rec = {"path": str(root), "handle": clean_handle(handle) or None}
     rec["main"] = (not any(v.get("main") for v in vs)) if main is None else main
     vs.append(rec)
