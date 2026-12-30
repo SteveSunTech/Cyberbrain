@@ -508,7 +508,7 @@ def build_report(root: Path, rec: dict) -> str:
             lines.append(f"- 还有 {rec['pending']} 条没评分" + (f"：{rec['process_error']}" if rec.get("process_error")
                          else "，接下来就在这次对话里评" if rec.get("score_in_session") else ""))
         if rec.get("credits_depleted"):
-            lines.append("- X 接口额度用完了：" + ("新收藏没拉下来，" if not rec.get("new") else "部分推文串没抓全，")
+            lines.append("- X 接口额度用完了：" + ("新收藏没拉全，" if rec.get("bookmarks_blocked") else "新收藏没拉下来，" if not rec.get("new") else "部分推文串没抓全，")
                          + "可以去 developer.x.com 充值，也可以在对话里让我用浏览器免费补")
         wiki = root / LAYERS["wiki"]
         start_ts = dt.datetime.fromisoformat(rec["started_at"]).timestamp()
@@ -588,6 +588,7 @@ def worker(do_sync=True, do_weekly=False, quiet=False):
             rec["new"] = run.get("new", 0)
             if run.get("credits_depleted"):
                 rec["credits_depleted"] = True
+                rec["bookmarks_blocked"] = bool(run.get("bookmarks_blocked"))
                 write_json(credits_path(root), {"at": _now().isoformat(),
                                                 "bookmarks_blocked": bool(run.get("bookmarks_blocked")),
                                                 "threads_missed": run.get("threads_missed", 0)})

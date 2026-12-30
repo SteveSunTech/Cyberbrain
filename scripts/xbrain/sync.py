@@ -5,6 +5,11 @@ have seen STOP_AFTER_KNOWN bookmarks in a row that are already stored (so an
 un-bookmark of the newest item can't fool us), or until the end of the list.
 Every page response is stored verbatim, and every post gets one immutable
 bundle file. Nothing here uses an LLM.
+
+Cost: X bills every object it returns, and since 2026-11-22 also the authors,
+media and quoted posts that come along through expansions. So a sync has two steps:
+1. list: small pages of posts only (no expansions), until the stop rule;
+2. look up: authors, media and quoted posts, only for bookmarks that are not in the vault yet.
 """
 import datetime as dt
 import mimetypes
@@ -14,7 +19,9 @@ from pathlib import Path
 from . import x_api
 from .config import layer, load_config, load_state, meta_dir, read_json, save_state, write_json
 
-STOP_AFTER_KNOWN = 30
+STOP_AFTER_KNOWN = 10
+LIST_PAGE = 20      # nightly sync: usually one page is enough, and every listed post costs money
+LOOKUP_CHUNK = 100  # X's limit for GET /2/tweets?ids=
 # X's media CDN (pbs.twimg.com / video.twimg.com) returns 403 to Python's default User-Agent.
 # Dixin approved sending a browser User-Agent for media downloads (2026-12-09).
 BROWSER_UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
@@ -219,6 +226,45 @@ def check_account(acct, me, root=None):
                     name=me.get("name"))
 
 
+def _list_bookmarks(uid, mine, size, full, limit, baseline, store):
+    """Step 1: read the bookmark list, posts only, until the stop rule, `limit` new ones, or the end.
+    A page is paid for as a whole, so every post on it is looked at even after the stop rule is met."""
+    posts, seen, new = {}, [], []
+    known_run, token, page, stop = 0, None, 0, False
+    while True:
+        params = {"tweet.fields": TWEET_FIELDS, "max_results": str(size)}
+        if token:
+            params["pagination_token"] = token
+        res = x_api.get(f"/2/users/{uid}/bookmarks", params)
+        page += 1
+        store(f"page_{page:03d}.json", res)
+        token = res.get("meta", {}).get("next_token")
+        for post in res.get("data", []):
+            pid = post["id"]
+            if pid in posts:
+                continue
+            posts[pid] = post
+            seen.append(pid)
+            if baseline:
+                continue
+            if pid in mine:
+                known_run += 1
+                stop = stop or (not full and known_run >= STOP_AFTER_KNOWN)
+            elif not (limit and len(new) >= limit):
+                known_run = 0
+                new.append(pid)
+        if baseline or stop or (limit and len(new) >= limit):
+            break
+        if token:
+            continue
+        # X sometimes ends the list early. If bookmarks we know of never showed up, ask once more with a big page.
+        if size < 100 and len(mine) > len(seen) - len(new):
+            size, known_run, posts, seen, new = 100, 0, {}, [], []
+            continue
+        break
+    return {"posts": posts, "seen": seen, "new": new, "token": token, "pages": page}
+
+
 def sync(full=False, limit=None, root=None, dry_run=False, account=None, baseline=False):
     """Pull new bookmarks of one account (the main one unless `account` names another).
 
@@ -248,54 +294,49 @@ def sync(full=False, limit=None, root=None, dry_run=False, account=None, baselin
         run_id = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
         tag = "" if acct.get("role") == "primary" else f"-{A.slug(acct.get('handle'))}"
         pages_dir = raw_dir(root) / "api_pages" / (run_id + tag)
-        seen_this_run, new_ids, merged_ids = [], [], []
-        threads_ok, threads_missed = True, []
-        consecutive_known, token, page = 0, None, 0
-        while True:
-            params = _params({"max_results": "100"})
-            if token:
-                params["pagination_token"] = token
-            res = x_api.get(f"/2/users/{me['id']}/bookmarks", params)
-            page += 1
+        pages_store = (lambda name, res: None) if dry_run else (lambda name, res: write_json(pages_dir / name, res))
+        size = 100 if full or baseline else LIST_PAGE
+        listed = _list_bookmarks(me["id"], mine, size, full, limit, baseline, pages_store)
+        seen_this_run, new_ids, token = listed["seen"], listed["new"], listed["token"]
+        merged_ids, stored, threads_missed = [], [], []
+        depleted, threads_ok, failure = False, True, None
+        if baseline:
             if not dry_run:
-                write_json(pages_dir / f"page_{page:03d}.json", res)
-            includes = res.get("includes", {})
-            stop = False
-            if baseline:
-                ids = [p["id"] for p in res.get("data", [])]
-                seen_this_run += ids
-                if not dry_run:
-                    ast["baseline"] = list(dict.fromkeys(ast.get("baseline", []) + ids))
-                    ast["baseline_at"] = _now()
-                token = None
-                break
-            for post in res.get("data", []):
-                pid = post["id"]
-                seen_this_run.append(pid)
-                if pid in mine:
-                    consecutive_known += 1
-                    if not full and consecutive_known >= STOP_AFTER_KNOWN:
-                        stop = True
-                        break
-                    continue
-                consecutive_known = 0
-                new_ids.append(pid)
-                if dry_run:
-                    continue
-                entry = state["known"].get(pid)
-                if entry is not None or bundle_path(pid, root).exists():
+                ast["baseline"] = list(dict.fromkeys(ast.get("baseline", []) + seen_this_run))
+                ast["baseline_at"] = _now()
+            token = None
+        # Oldest chunk first: if X stops answering halfway, what is missing sits at the top of the list,
+        # above the known ones, so the next sync finds it before the stop rule can apply.
+        chunks = [new_ids[i:i + LOOKUP_CHUNK] for i in range(0, len(new_ids), LOOKUP_CHUNK)]
+        for n, chunk in enumerate([] if dry_run else reversed(chunks), 1):
+            in_vault = {i for i in chunk if i in state["known"] or bundle_path(i, root).exists()}
+            wanted = [i for i in chunk if i not in in_vault]
+            full_posts, includes = {}, {}
+            if wanted:
+                try:
+                    res = x_api.get("/2/tweets", _params({"ids": ",".join(wanted)}))
+                except x_api.XApiError as e:
+                    if e.status == 402:
+                        depleted = True
+                        print("  X 接口额度用完了，剩下的新收藏下次从断点接着补")
+                    else:
+                        failure = e
+                    break
+                pages_store(f"lookup_{n:03d}.json", res)
+                full_posts = {p["id"]: p for p in res.get("data", [])}
+                includes = res.get("includes", {})
+            for pid in chunk:
+                if pid in in_vault:
                     # already in the vault from another account (or an old import): one post, one copy
+                    entry = state["known"].get(pid)
                     if entry is None:
                         entry = state["known"][pid] = {"first_seen": _now(), "source": "api", "accounts": [A.key(acct)]}
                     A.add_owner(entry, acct, prim)
-                    mine.add(pid)
                     merged_ids.append(pid)
                     print(f"  = {pid} 已在库里，记上 @{acct.get('handle')} 也收藏了", flush=True)
-                    if limit and len(new_ids) >= limit:
-                        stop = True
-                        break
                     continue
-                b = _bundle(post, includes, "api")
+                # a post X lists but will not look up (just deleted, or protected) is kept with what the list gave
+                b = _bundle(full_posts.get(pid) or listed["posts"][pid], includes, "api")
                 if cfg["x"].get("fetch_threads"):
                     if not threads_ok:
                         threads_missed.append(pid)
@@ -316,17 +357,12 @@ def sync(full=False, limit=None, root=None, dry_run=False, account=None, baselin
                 if acct.get("role") != "primary" or len(A.all_accounts(root, cfg)) > 1:
                     entry["accounts"] = [A.key(acct)]
                 state["known"][pid] = entry
-                mine.add(pid)
+                stored.append(pid)
                 print(f"  + {pid} @{(b.get('author') or {}).get('username')}", flush=True)
-                if limit and len(new_ids) >= limit:
-                    stop = True
-                    break
-            token = res.get("meta", {}).get("next_token")
-            if stop or not token:
-                break
 
         # Merge bookmark order: what we saw this run (newest first), then older known ids.
-        stored = [i for i in new_ids if i not in set(merged_ids)]
+        done = set(stored)
+        stored = [i for i in new_ids if i in done]
         if baseline:
             pass
         elif full and not limit and acct.get("role") == "primary":
@@ -336,9 +372,11 @@ def sync(full=False, limit=None, root=None, dry_run=False, account=None, baselin
             old = [i for i in state["order"] if i not in set(stored)]
             state["order"] = stored + old
         run = {"run_id": run_id, "at": _now(), "mode": "baseline" if baseline else ("full" if full else "incremental"),
-               "pages": page, "seen": len(seen_this_run), "new": len(stored),
+               "pages": listed["pages"], "seen": len(seen_this_run),
+               "new": len(new_ids) if dry_run else len(stored),
                "already_in_vault": len(merged_ids), "reached_end": token is None,
-               "credits_depleted": not threads_ok, "threads_missed": len(threads_missed)}
+               "credits_depleted": depleted or not threads_ok, "bookmarks_blocked": depleted,
+               "threads_missed": len(threads_missed)}
         if acct.get("role") != "primary":
             run["account"] = A.key(acct)
             run["handle"] = acct.get("handle")
@@ -352,6 +390,8 @@ def sync(full=False, limit=None, root=None, dry_run=False, account=None, baselin
                 cfg["owner_handle"] = me.get("username", "")
             from .config import save_config
             save_config(cfg, root)
+        if failure:         # what was stored before it is saved above
+            raise failure
         if full and token is None and len(seen_this_run) >= 790:
             print("⚠️ API 只返回了约 800 条，可能触到了上限。更早的收藏请用浏览器导出补齐：xbrain import-web <文件>")
         return run

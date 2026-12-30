@@ -40,6 +40,9 @@ def fake_get(path, params=None, retries=5):
         raise x_api.XApiError(402, '{"title":"CreditsDepleted"}')
     if "search" in path:
         return {"data": []}
+    if path == "/2/tweets":
+        return {"data": [p for p in BOOKMARKS if p["id"] in params["ids"].split(",")],
+                "includes": {"users": [{"id": "u1", "username": "alice", "name": "Alice"}]}}
     return {"data": BOOKMARKS, "includes": {"users": [{"id": "u1", "username": "alice", "name": "Alice"}]}, "meta": {}}
 
 
