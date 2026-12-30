@@ -6,7 +6,7 @@
 ## 关键决定
 0. **五层目录**（借鉴 Dixin 分享的 Obsidian + Agent 内容工作台文章，结合 Karpathy llm-wiki）：00_Inbox 收集箱、01_Sources 原始资料、02_Wiki 长期知识、03_Output 产出、04_System 系统。根目录三份规则文件：AGENTS.md（怎么做）、SOURCE_OF_TRUTH.md（冲突时信谁）、AI-START.md（从哪开始），CLAUDE.md 只是引用 AGENTS.md，换 Codex 等工具也能用。
 1. **原始层永不修改**：API 每页响应原样存 `01_Sources/X收藏/_raw/api_pages/<run>/`，每条收藏一个 bundle `01_Sources/X收藏/_raw/posts/<id>.json`（帖子、作者、媒体、引用、线程）。浏览器导出存为 `<id>.web.json`，只用来补缺。规则改了，从原始层重新生成即可。
-2. **不漏同步**：X 按收藏时间倒序返回。增量同步一直翻页，直到连续 30 条都已存在（防止你取消收藏最新那条导致停错位置），或到列表末尾。每次运行记录在 `.xbrain/sync_state.json`。
+2. **不漏同步**：X 按收藏时间倒序返回。增量同步一直翻页，每页 20 条、只拿文字，直到连续 10 条都已存在（防止你取消收藏最新那条导致停错位置），或到列表末尾。每次运行记录在 `.xbrain/sync_state.json`。
 3. **LLM 只做判断，代码做计算**：评分 JSON 经过校验，主题和"学什么"只能用 taxonomy 里的值，总分、等级、"最爆"（点赞 + 收藏 + 2×转发 + 引用）由代码算。
 4. **来源笔记自动生成，wiki 由 Agent 维护**：`01_Sources/X收藏/<年-月>/` 每次 build 重新渲染，末尾 `## 我的笔记` 原样保留，生成区被手改过的整篇跳过（按上次写入的 hash 判断）；`02_Wiki` 是大脑，写前 find + namecheck，改旧不新建。
 5. **网站是单文件**：数据内嵌在 `index.html` 里，图片视频走本地相对路径，可以离线打开。筛选条件写进网址（`#topic=…&grade=S`），`#open=<id>` 直接打开某条，周刊可以链接过来。

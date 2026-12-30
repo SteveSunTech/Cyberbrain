@@ -82,7 +82,8 @@ def summary_line(root: Path, rec: dict) -> str:
     if rec.get("error"):
         return f"{when} 同步出错：{rec['error'][:80]}"
     if rec.get("credits_depleted"):
-        return f"{when} X 接口额度用完了，这次没拉到新收藏。充值后下一次会自动补上。"
+        got = f"只拉到 {rec['new']} 条新收藏" if rec.get("new") else "这次没拉到新收藏"
+        return f"{when} X 接口额度用完了，{got}。充值后下一次会自动补上。"
     s = f"{when} 新增 {rec.get('new', 0)} 条收藏"
     accs = rec.get("accounts") or []
     if len(accs) > 1:
@@ -108,7 +109,8 @@ def report(root: Path, rec: dict) -> str:
     if rec.get("error"):
         lines.append(f"- 出错停止：{rec['error']}")
     if rec.get("credits_depleted"):
-        lines.append("- X 接口额度用完了：这次没有拉到新收藏，也没有花钱。去 developer.x.com 充值后，"
+        got = f"这次只拉到 {rec['new']} 条新收藏" if rec.get("new") else "这次没有拉到新收藏"
+        lines.append(f"- X 接口额度用完了：{got}。去 developer.x.com 充值后，"
                      "下一次定时同步会从断点接着补，不会漏。")
     else:
         lines.append(f"- 新收藏：{rec.get('new', 0)} 条")
@@ -372,6 +374,7 @@ def cloud_run(root: Path, account: str | None = None) -> dict:
                 rec["new"] += one["new"]
                 if r.get("credits_depleted"):
                     rec["credits_depleted"] = one["credits_depleted"] = True
+                    rec["bookmarks_blocked"] = rec.get("bookmarks_blocked") or bool(r.get("bookmarks_blocked"))
             except XApiError as e:
                 if e.status != 402:
                     if len(todo) == 1:
@@ -391,7 +394,7 @@ def cloud_run(root: Path, account: str | None = None) -> dict:
         elif errs:
             rec["account_errors"] = errs
         if rec.get("credits_depleted"):
-            write_json(credits_path(root), {"at": _now().isoformat(), "bookmarks_blocked": not rec["new"]})
+            write_json(credits_path(root), {"at": _now().isoformat(), "bookmarks_blocked": rec.get("bookmarks_blocked") or not rec["new"]})
         else:
             credits_path(root).unlink(missing_ok=True)
         refetch_media(root)

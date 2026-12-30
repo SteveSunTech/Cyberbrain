@@ -38,6 +38,11 @@ def post(pid, author="u1", text=None, **kw):
 BOOKMARKS = {"42": [post(i) for i in range(1100, 1060, -1)], "77": []}   # 40 posts of the main account
 
 
+INCLUDES = {"users": [{"id": "u1", "username": "alice", "name": "Alice"}, {"id": "u9", "username": "orig", "name": "Orig"}],
+            "tweets": [{"id": "500", "text": "the original", "author_id": "u9"}]}
+looked_up = []
+
+
 def current_uid():
     tok = tokenstore.load()
     if not tok:
@@ -54,15 +59,18 @@ def fake_get(path, params=None, retries=5):
         raise x_api.XApiError(402, '{"title":"CreditsDepleted"}')
     if "search" in path:
         return {"data": []}
+    if path == "/2/tweets":
+        ids = params["ids"].split(",")
+        looked_up.extend(ids)
+        page = {p["id"]: p for l in BOOKMARKS.values() for p in l if p["id"] in ids}
+        return {"data": list(page.values()), "includes": INCLUDES}
     uid = path.split("/users/")[1].split("/")[0]
     assert uid == current_uid(), "bookmarks are only read with the account's own token"
     start = int((params or {}).get("pagination_token") or 0)
-    page = BOOKMARKS[uid][start:start + 100]
-    res = {"data": page, "includes": {"users": [{"id": "u1", "username": "alice", "name": "Alice"},
-                                                {"id": "u9", "username": "orig", "name": "Orig"}],
-                                      "tweets": [{"id": "500", "text": "the original", "author_id": "u9"}]}, "meta": {}}
-    if start + 100 < len(BOOKMARKS[uid]):
-        res["meta"]["next_token"] = str(start + 100)
+    size = int(params["max_results"])
+    res = {"data": BOOKMARKS[uid][start:start + size], "meta": {}}
+    if start + size < len(BOOKMARKS[uid]):
+        res["meta"]["next_token"] = str(start + size)
     return res
 
 
@@ -193,8 +201,10 @@ assert A.next_step(V, A.find(V, "bob_b")) == "scoring"
 BOOKMARKS["77"] = [post(2100, text="bob new")] + [post(i) for i in range(1097, 1062, -1)] + \
                   [post(2001, text="bob quotes the original", referenced_tweets=[{"type": "quoted", "id": "500"}]),
                    post(2002, text="bob's own find")]
+looked_up.clear()
 r = S.sync(account="bob_b")
 assert r["new"] == 1 and r["already_in_vault"] == 35 and r["account"] == "77", r
+assert looked_up == ["2100"], "posts the vault already has from the other account are not paid for again"
 st = load_state(V)
 assert set(st["known"]["1070"]["accounts"]) == {"42", "77"} and st["known"]["2100"]["accounts"] == ["77"]
 assert st["order"][0] == "2100"

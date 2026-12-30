@@ -25,20 +25,27 @@ BOOKMARKS = [post(i) for i in range(250, 0, -1)]  # newest bookmark first
 BOOKMARKS[5] = post(245, text="RT @orig: old", created_at="2026-06-01T00:00:00.000Z", referenced_tweets=[{"type": "retweeted", "id": "8"}])
 BOOKMARKS[0] = post(250, note_tweet={"text": "LONG " * 200}, article={"title": "My article", "plain_text": "Article body"},
                      referenced_tweets=[{"type": "quoted", "id": "9"}], attachments={"media_keys": ["3_1"]})
-calls = []
+calls, looked_up, listed = [], [], []
 
 def fake_get(path, params=None, retries=5):
     calls.append(path)
     if "search" in path:
         return {"data": []}
-    start = int(params.get("pagination_token") or 0)
-    page = BOOKMARKS[start:start + 100]
+    if path == "/2/tweets":
+        ids = params["ids"].split(",")
+        assert len(ids) <= 100, "X looks up at most 100 posts per call"
+        looked_up.extend(ids)
+        page, start, size = [p for p in BOOKMARKS if p["id"] in ids], 0, len(BOOKMARKS)
+    else:
+        assert "expansions" not in params, "the list must not pay for authors and media of bookmarks we already have"
+        start, size = int(params.get("pagination_token") or 0), int(params["max_results"])
+        listed.append(size)
+        return {"data": BOOKMARKS[start:start + size],
+                "meta": {"next_token": str(start + size)} if start + size < len(BOOKMARKS) else {}}
     res = {"data": page, "includes": {"users": [{"id": "u1", "username": "alice", "name": "Alice"}, {"id": "u2", "username": "orig", "name": "Orig"}],
                                      "tweets": [{"id": "9", "text": "quoted text", "author_id": "u1"}, {"id": "8", "text": "original from 2024", "author_id": "u2", "created_at": "2024-03-03T00:00:00.000Z"}],
                                      "media": [{"media_key": "3_1", "type": "photo", "url": "https://example.invalid/a.jpg"}]},
            "meta": {}}
-    if start + 100 < len(BOOKMARKS):
-        res["meta"]["next_token"] = str(start + 100)
     return res
 
 x_api.get = fake_get
@@ -53,10 +60,14 @@ assert state["order"][0] == "1250" and len(state["order"]) == 250
 
 # incremental: 3 new bookmarks on top, plus the newest old one was un-bookmarked
 BOOKMARKS[:] = [post(i) for i in (303, 302, 301)] + BOOKMARKS[1:]
-calls.clear()
+calls.clear(); looked_up.clear(); listed.clear()
 r = S.sync()
 assert r["new"] == 3, r
-assert r["pages"] == 1, "should stop after 30 consecutive known ids"
+assert r["pages"] == 1 and listed == [20], "one small page, then stop on consecutive known ids"
+assert looked_up == ["1303", "1302", "1301"], "only the new ones are looked up"
+# nothing new: no lookup at all
+calls.clear()
+assert S.sync()["new"] == 0 and calls == ["/2/users/42/bookmarks"], calls
 state = json.loads((tmp / "vault/.xbrain/sync_state.json").read_text())
 assert state["order"][:3] == ["1303", "1302", "1301"]
 
@@ -406,6 +417,58 @@ assert json.loads(S.threads_missing_path().read_text()) == ["1402", "1401"]
 AS2.note_free_fill(_v, bookmarks=True, thread_ids={"1402", "1401"})
 assert not AS2.credits_path(_v).exists() and not S.threads_missing_path().exists() and not AS2.claim_path(_v, "free_sync").exists()
 x_api.get = fake_get
+
+# cost and "never miss one" of the two-step sync
+_full = list(BOOKMARKS)
+S.sync()
+def _known(): return set(json.loads((_v / ".xbrain/sync_state.json").read_text())["known"])
+_top = lambda: json.loads((_v / ".xbrain/sync_state.json").read_text())["order"]
+# 130 new: credits run out after the first (oldest) lookup; the older 30 are kept and the next sync finds the other 100
+BOOKMARKS[:] = [post(i) for i in range(730, 600, -1)] + BOOKMARKS
+_n = {"lookups": 0}
+def _half(path, params=None, retries=5):
+    if path == "/2/tweets":
+        _n["lookups"] += 1
+        if _n["lookups"] > 1:
+            raise x_api.XApiError(_n.get("status", 402), "{}")
+    return fake_get(path, params)
+x_api.get = _half
+r = S.sync()
+assert r["new"] == 30 and r["credits_depleted"] and r["bookmarks_blocked"], r
+assert "1601" in _known() and "1630" in _known() and "1631" not in _known()
+x_api.get = fake_get
+r = S.sync()
+assert r["new"] == 100 and not r["credits_depleted"], r
+assert _top()[:130] == [str(1000 + i) for i in range(730, 600, -1)], "bookmark order survives the interruption"
+# another error halfway: what was stored is remembered, the error still surfaces, and nothing is missed later
+BOOKMARKS[:] = [post(i) for i in range(860, 740, -1)] + BOOKMARKS
+_n.update(lookups=0, status=500)
+x_api.get = _half
+try:
+    S.sync()
+    raise AssertionError("the error must surface")
+except x_api.XApiError as e:
+    assert e.status == 500
+assert "1741" in _known() and "1860" not in _known()
+x_api.get = fake_get
+assert S.sync()["new"] == 100 and "1860" in _known()
+# X ends a small-page list early: ask once more with a big page, miss nothing
+BOOKMARKS[:] = [post(i) for i in range(925, 900, -1)] + BOOKMARKS
+def _early(path, params=None, retries=5):
+    res = fake_get(path, params)
+    if path != "/2/tweets" and params["max_results"] == "20":
+        res["meta"] = {}
+    return res
+x_api.get = _early
+listed.clear()
+r = S.sync()
+assert r["new"] == 25 and listed == [20, 100], (r, listed)
+# a new bookmark that X lists but will not look up is kept with its text
+BOOKMARKS.insert(0, post(930, text="gone soon"))
+x_api.get = lambda path, params=None, retries=5: {"errors": [{"title": "Not Found Error"}]} if path == "/2/tweets" else fake_get(path, params)
+assert S.sync()["new"] == 1 and normalize.normalize("1930")["text"] == "gone soon"
+x_api.get = fake_get
+BOOKMARKS[:] = _full
 
 # vault health check + golden set
 from xbrain import check as _check

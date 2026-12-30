@@ -8,7 +8,7 @@
 
 **一个 Claude Code 插件。装好后，管家「赛博大脑-X收藏管家」带你把 X 上的全部收藏搬进本地 Obsidian 知识库，逐条打分分类，写成互相链接的 wiki，生成一个能筛能搜的学习站，每天在云端自动同步新收藏、每周五出一期周刊，再从里面帮你写小红书、LinkedIn、X 的内容。**
 
-![version](https://img.shields.io/badge/version-0.11.0-blue?style=flat-square)
+![version](https://img.shields.io/badge/version-0.11.1-blue?style=flat-square)
 ![Claude Code plugin](https://img.shields.io/badge/Claude%20Code-plugin-blueviolet?style=flat-square)
 ![Python](https://img.shields.io/badge/Python-3.9%2B%20%C2%B7%20%E5%8F%AA%E7%94%A8%E6%A0%87%E5%87%86%E5%BA%93-green?style=flat-square)
 ![macOS](https://img.shields.io/badge/%E5%B7%B2%E6%B5%8B%E8%AF%95-macOS-lightgrey?style=flat-square)
@@ -288,7 +288,8 @@ claude --plugin-dir ~/projects/Cyberbrain
 ### 1. 同步：一条不漏
 
 - **第一次全量**：在你登录着的 Chrome 里打开 `x.com/i/bookmarks`，注入 `scripts/browser/capture_bookmarks.js`。它只读页面本来就会加载的收藏数据，自动往下翻到底，存成一个 JSON 放到「下载」文件夹，再由 `xbrain import-capture` 导入。不需要装别的扩展，也不会点赞、发推、删除任何东西。
-- **之后增量**：用 X 官方接口，从最新的收藏往下翻，**连续遇到 30 条已经存过的才停**。这样即使你取消了最新那条收藏，也不会停错位置。
+- **之后增量**：用 X 官方接口，从最新的收藏往下翻，**连续遇到 10 条已经存过的才停**。这样即使你取消了最新那条收藏，也不会停错位置。
+- **只为新收藏付费**：先只拿文字，每次看 20 条；作者、图片和视频信息只为库里没有的收藏去拿。X 按返回的每一项收费，旧收藏不会每晚重复付钱。
 - **按 id 去重**：同一条重复导入不会产生重复笔记，重跑没有副作用。
 - **原文永不修改**：接口返回的每一页、每条收藏的完整数据都原样存在 `01_Sources/X收藏/_raw/`。规则改了，从原始层重新生成即可。
 - **长推文、长文章、引用、作者自己的回复串**都会抓。
@@ -354,6 +355,9 @@ flowchart LR
 - **每次同步你都看得到**：每天的云端任务会在 Claude 里开一个新对话，你可以点进去看它正在做什么、做完的总结。下次输入 `/cyberbrain:xbrain` 时，管家也会先把这几次同步讲给你听。
 - **同步出问题也不会丢**：某天没跑成、X 没额度、Mac 好几天没开，下次都会从断点接着补，「连续 30 条已存过才停」保证不漏。
 - **不打扰别的对话**：插件没有任何 hook。管家只在你输入 `/cyberbrain:xbrain` 时出现。
+- **每次同步你都看得到**：每天的云端任务会在 Claude 里开一个新对话，你可以点进去看它正在做什么、做完的总结。下次输入 `/xbrain` 时，管家也会先把这几次同步讲给你听。
+- **同步出问题也不会丢**：某天没跑成、X 没额度、Mac 好几天没开，下次都会从断点接着补，「连续 10 条已存过才停」保证不漏。
+- **不打扰别的对话**：插件没有任何 hook。管家只在你输入 `/xbrain` 时出现。
 
 ### 6. 周刊：每周五一期
 
@@ -439,7 +443,7 @@ Cyberbrain/
 | --- | --- | --- |
 | Claude Code | 你的 Claude 订阅 | 打分、写 wiki、写稿都用你订阅里的额度。几千条收藏的首次整理会用掉不少额度。每天的云端同步也用这份额度，新收藏不多的话一天用得很少 |
 | 第一次搬全部收藏 | 免费 | 走浏览器，不走 X 接口 |
-| 增量同步 | X 接口按量计费 | 管家的估算是每条新收藏约 $0.001，一个月一般不到 1 美元。以 X 开发者后台的实际扣费为准 |
+| 增量同步 | X 接口按量计费 | X 从 2026-11-22 起，作者、图片、视频也按个收费。按我们自己的记录估算，每条新收藏约 $0.065（图片越多越贵），每天 20 条约 $40 一个月。以 X 开发者后台的实际扣费为准 |
 | 补长文正文 | X 接口按量计费 | 一次性的。我们自己 135 篇长文估算约 $0.7。超过 $2 管家会先问你 |
 | 作者回复串 | 免费或按量计费 | 用浏览器补免费；开了 `x.fetch_threads` 用接口抓则按量计费 |
 | GitHub 私有仓库 | 免费 | 图片进仓库，视频放在「发布」附件里（免费，单个最大 2GB） |
@@ -554,7 +558,7 @@ alias xbrain="python3 $PWD/scripts/xbrain_cli.py"
 | `xbrain init --vault <路径>` | 建五层目录、规则文件、配置 |
 | `xbrain status` | 是否初始化、存了几条、待评分几条、上次同步、引导进度 |
 | `xbrain x-login [--client-id <ID>] [--account new\|<账号>]` | 浏览器授权 X，只读；会认出授权的是哪个账号 |
-| `xbrain sync [--full] [--limit N] [--dry-run] [--account <账号>] [--baseline]` | 增量同步，这个账号连续 30 条已存才停；`--baseline` 只记下现有的、不导入 |
+| `xbrain sync [--full] [--limit N] [--dry-run] [--account <账号>] [--baseline]` | 增量同步，这个账号连续 10 条已存才停；`--baseline` 只记下现有的、不导入 |
 | `xbrain import-capture [文件] [--account <账号>]` | 导入浏览器脚本存到「下载」里的 `cyberbrain-bookmarks-*.json`，核对是哪个账号的 |
 | `xbrain accounts [list\|add\|set\|split\|vaults]` | 连了哪些 X 账号、新账号设置到哪一步；`set <账号> --merge/--site/--full/--schedule`；`split` 给它单独建库 |
 | `xbrain import-web <文件>` | 导入 twitter-web-exporter 导出的 JSON |
