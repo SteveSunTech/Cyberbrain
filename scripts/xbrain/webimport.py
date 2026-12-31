@@ -1,6 +1,8 @@
 """Import a browser export (twitter-web-exporter JSON, or raw GraphQL tweet objects)
 to fill gaps the API cannot reach (older than ~800 bookmarks, full X Article bodies).
 The original objects are kept verbatim inside each bundle under "original"."""
+from __future__ import annotations
+
 import json
 from pathlib import Path
 
@@ -105,6 +107,26 @@ def read_export(path):
     return data, viewer
 
 
+def capture_gaps(path) -> dict | None:
+    """For a capture of only the new bookmarks: what keeps it from being complete, or None.
+    Importing an incomplete one would hide the missing bookmarks: the next sync stops at the stored ones above them."""
+    d = json.loads(Path(path).read_text(encoding="utf-8"))
+    if not isinstance(d, dict) or not d.get("incremental"):
+        return None
+    gaps = {}
+    if not d.get("reached_known"):
+        gaps["not_reached_known"] = True
+    if d.get("top_missed"):
+        gaps["top_missed"] = d["top_missed"]
+    return gaps or None
+
+
+def _ids(data):
+    for o in data:
+        t = _gql_result(o)
+        yield str(t.get("rest_id") or (t.get("legacy") or {}).get("id_str") or o.get("id") or "")
+
+
 def import_file(path, root=None, overwrite_api=False, limit=None, account=None):
     """Import a browser export. `account`: the account these bookmarks belong to (default: the main one).
     A post already in the vault is not stored again (one post, one copy); it gains this account as an owner,
@@ -117,13 +139,16 @@ def import_file(path, root=None, overwrite_api=False, limit=None, account=None):
     prim = A.primary(root)
     multi = acct.get("role") != "primary" or len(A.all_accounts(root)) > 1
     state = load_state(root)
+    mine = A.owned_ids(root, acct, state)
     added, enriched, merged = [], [], []
+    top, at_top = [], bool(mine)     # new bookmarks above the first one this account already had: the newest
     for o in data:
         conv = _from_gql(o) if ("legacy" in _gql_result(o) or "rest_id" in _gql_result(o)) else _from_exporter(o)
         pid = conv["post"].get("id")
         if not pid:
             continue
         bp = bundle_path(pid, root)
+        at_top = at_top and pid not in mine
         bundle = {"source": "web-export", "fetched_at": _now(), **conv, "thread": [], "original": o}
         if bp.exists():
             # Keep the API bundle; store the web copy next to it for gap filling (e.g. article body).
@@ -144,7 +169,12 @@ def import_file(path, root=None, overwrite_api=False, limit=None, account=None):
             entry["accounts"] = [A.key(acct)]
         state["known"][pid] = entry
         added.append(pid)
-    # Web exports list bookmarks newest first too; append unseen ones after known order.
+        if at_top:
+            top.append(pid)
+    # Web exports list bookmarks newest first. What sits above the bookmarks this account already had is newer
+    # than them and goes first; other unseen ones (older, or a first import) go after the known order.
+    if any(pid in mine for pid in _ids(data)):
+        state["order"] = top + [i for i in state["order"] if i not in set(top)]
     order = state["order"]
     have = set(order)
     for pid in added:

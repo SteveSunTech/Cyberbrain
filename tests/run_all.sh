@@ -15,3 +15,4 @@ case "$out" in "ALL OK "*) echo "$out" ;; *) printf '%s\n' "$full" | tail -30; e
 tmp=${out#ALL OK }
 node tests/test_site_ui.js "$tmp/vault/03_Output/site/index.html"
 node tests/test_site_ui.js "$acc/vault/03_Output/site/index.html"
+node tests/test_capture.js

@@ -195,7 +195,7 @@ CREDITS["left"] = False
 BOOKMARKS[:0] = [post(8)]
 dep = cloud.cloud_run(V)
 assert dep["credits_depleted"] and dep["new"] == 0 and not dep.get("error"), dep
-assert "充值" in cloud.summary_line(V, dep) and "浏览器" not in cloud.report(V, dep)
+assert "充值" in cloud.summary_line(V, dep) and "同步一下" in cloud.report(V, dep)
 dep_fin = cloud.cloud_finish(V, dep["id"])
 assert dep_fin["wiki_touched"] == [], "a rebuild that changes nothing lists no wiki pages (git, not file times)"
 assert cloud.butler_memory(V)["credits_depleted"]
@@ -303,4 +303,61 @@ assert not s["enabled"] and not s["weekly"], s
 # the cloud prompt: X API only, push to main, no questions
 p = cloud.cloud_prompt(V)
 assert "cloud-run" in p and "cloud-finish" in p and "不要改用浏览器" in p and "main" in p and "不要提问" in p
+
+# ---------- manual sync: X API, browser, or X API first and the browser when credits run out ----------
+import contextlib  # noqa: E402
+os.environ["XBRAIN_VAULT"] = str(V)
+import io  # noqa: E402
+
+
+def cli_out(*a):
+    buf = io.StringIO()
+    code = 0
+    with contextlib.redirect_stdout(buf):
+        try:
+            cli.main(list(a))
+        except SystemExit as e:
+            code = e.code or 0
+    return code, buf.getvalue()
+
+
+assert cloud.manual_options(V)["options"] == ["browser"], "no X app set up: only the browser is offered"
+assert "error" in cloud.manual_sync(V)
+cfg = load_config(V)
+cfg["x"]["client_id"] = "c"
+cli.save_config(cfg, V)
+assert cloud.manual_options(V)["options"][0] == "x_api_then_browser"
+BOOKMARKS[:0] = [post(29)]
+r = cloud.manual_sync(V)
+assert r["new"] == 1 and not r["credits_depleted"] and r["backup"]["pushed"], r
+CREDITS["left"] = False
+BOOKMARKS[:0] = [post(31), post(30)]
+r = cloud.manual_sync(V)
+assert r["credits_depleted"] and r["new"] == 0 and r["browser_for"] and cloud.butler_memory(V)["credits_depleted"], r
+# the browser part: the script gets the stored ids, stops at them, and new bookmarks land on top of the order
+code, line = cli_out("capture-known")
+assert line.startswith('window.__cyberbrain_known = ["5029", '), line
+
+
+def cap(name, ids, **kw):
+    f = tmp / f"{name}.json"
+    f.write_text(json.dumps({"cyberbrain_capture": 2, "viewer": None, "incremental": True, **kw,
+                             "data": [{"rest_id": i, "legacy": {"full_text": i, "created_at": "Wed Jan 07 10:00:00 +0000 2026"}} for i in ids]}))
+    return str(f)
+
+
+code, o = cli_out("import-capture", cap("part", ["5031"], reached_known=False, top_missed=[]))
+assert code == 4 and "5031" not in load_state(V)["known"], "an incomplete capture is not imported: it would hide the gap"
+code, o = cli_out("import-capture", cap("top", ["5030", "5029"], reached_known=True, top_missed=["5031"]))
+assert code == 4 and "5030" not in load_state(V)["known"], o
+code, o = cli_out("import-capture", cap("good", ["5031", "5030", "5029"], reached_known=True, top_missed=[]))
+assert code == 0 and load_state(V)["order"][:3] == ["5031", "5030", "5029"], load_state(V)["order"][:5]
+# topped up again: the next X sync finds nothing missing, and the 管家 stops saying the credits are out
+CREDITS["left"] = True
+r = cloud.manual_sync(V)
+assert r["new"] == 0 and not cloud.butler_memory(V)["credits_depleted"], r
+for text in ["manual-sync --check", "capture-known", "https://x.com/home", "自动充值", "先用 X API，没钱了再换浏览器"]:
+    assert text in skill, text
+assert "$0.001" not in skill and "不到 1 美元" not in skill
+
 print("CLOUD OK", tmp)
