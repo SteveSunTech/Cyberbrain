@@ -83,7 +83,7 @@ def summary_line(root: Path, rec: dict) -> str:
         return f"{when} 同步出错：{rec['error'][:80]}"
     if rec.get("credits_depleted"):
         got = f"只拉到 {rec['new']} 条新收藏" if rec.get("new") else "这次没拉到新收藏"
-        return f"{when} X 接口额度用完了，{got}。充值后下一次会自动补上，急着看可以输入 /xbrain 说「同步一下」，用浏览器免费补。"
+        return f"{when} X 接口额度用完了，{got}。充值后下一次会自动补上，急着看可以输入 /cyberbrain:xbrain 说「同步一下」，用浏览器免费补。"
     s = f"{when} 新增 {rec.get('new', 0)} 条收藏"
     accs = rec.get("accounts") or []
     if len(accs) > 1:

@@ -1,6 +1,6 @@
 ---
 name: start
-description: 手动唤起 赛博大脑-X收藏管家（/cyberbrain:start，和 /xbrain 一样）。用户说"开始设置 Cyberbrain""重新引导"时使用。
+description: 手动唤起 赛博大脑-X收藏管家（/cyberbrain:start，和 /cyberbrain:xbrain 一样）。用户说"开始设置 Cyberbrain""重新引导"时使用。
 disable-model-invocation: true
 ---
 

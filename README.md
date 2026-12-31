@@ -8,7 +8,7 @@
 
 **一个 Claude Code 插件。装好后，管家「赛博大脑-X收藏管家」带你把 X 上的全部收藏搬进本地 Obsidian 知识库，逐条打分分类，写成互相链接的 wiki，生成一个能筛能搜的学习站，每天在云端自动同步新收藏、每周五出一期周刊，再从里面帮你写小红书、LinkedIn、X 的内容。**
 
-![version](https://img.shields.io/badge/version-0.12.0-blue?style=flat-square)
+![version](https://img.shields.io/badge/version-0.12.1-blue?style=flat-square)
 ![Claude Code plugin](https://img.shields.io/badge/Claude%20Code-plugin-blueviolet?style=flat-square)
 ![Python](https://img.shields.io/badge/Python-3.9%2B%20%C2%B7%20%E5%8F%AA%E7%94%A8%E6%A0%87%E5%87%86%E5%BA%93-green?style=flat-square)
 ![macOS](https://img.shields.io/badge/%E5%B7%B2%E6%B5%8B%E8%AF%95-macOS-lightgrey?style=flat-square)
@@ -20,6 +20,10 @@
 ```
 
 装完重启 Claude Code，输入 `/cyberbrain:xbrain`，管家就来了。
+
+### 👉 [第一次用？看图解使用说明书](docs/使用说明书.md)
+
+[![图解使用说明书](docs/manual/00-cover.png)](docs/使用说明书.md)
 
 </div>
 
@@ -33,7 +37,7 @@
 | 不知道哪些是干货、哪些是流量垃圾 | 每条按 100 分制打分，分成 S / A / B / C 四级，附一句话结论 |
 | 收藏之间没有联系，用的时候想不起来 | 好内容提炼成 wiki，按主题和概念互相链接，Obsidian 里能看关系图 |
 | 想翻收藏只能在 X 里一直往下划 | 一个本地学习站，按评级、主题、发帖时间、学什么、作者筛选，全文搜索 |
-| 每次新收藏都得手动整理 | 每天在云端自动同步、打分、入库，电脑关着也照做；打开 Mac 自动拉回，弹通知告诉你进了什么 |
+| 每次新收藏都得手动整理 | 说一声「同步一下」，用浏览器免费同步；也可以开每天自动同步（只用 X API，会花钱），电脑关着也照做；打开 Mac 自动拉回，弹通知告诉你进了什么 |
 | 好东西看完就忘 | 每周五自动出一期周刊，挑出这周最值得读的 4–6 条 |
 | 想做内容但不知道写什么 | 从你的收藏里挑选题，写成小红书 / LinkedIn / X 稿子，附逐条发布说明 |
 | 有好几个 X 账号 | 小号、工作号的收藏也能接进来，放一个库或分开放（见[连接多个 X 账号](#9-连接多个-x-账号)） |
