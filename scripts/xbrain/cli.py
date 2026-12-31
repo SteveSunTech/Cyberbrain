@@ -251,7 +251,14 @@ def cmd_import_capture(a):
         shutil.move(str(src), dst)
     import os
     from . import accounts as A
-    from .webimport import read_export
+    from .webimport import capture_gaps, read_export
+    gaps = None if a.force else capture_gaps(dst)
+    if gaps:
+        print(json.dumps({"imported": False, "incomplete": gaps, "file": str(dst),
+                          "message": "这次没抓全，先不导入，不然中间漏掉的收藏以后也补不回来。请从 https://x.com/home 重新抓一次。"
+                          "连续两次都这样、而且条数一样，说明收藏页已经到底了，可以加 --force 导入。"},
+                         ensure_ascii=False, indent=2))
+        sys.exit(4)
     _, viewer = read_export(dst)
     who = A.identify(root, uid=(viewer or {}).get("id"), handle=(viewer or {}).get("handle"),
                      wanted=a.account, source="capture") if (viewer or a.account) else {"account": A.primary(root),
@@ -281,6 +288,23 @@ def cmd_import_capture(a):
     from . import autosync
     autosync.note_free_fill(root, bookmarks=True)
     print(json.dumps({"file": str(dst.relative_to(root)), **r}, ensure_ascii=False))
+
+
+def cmd_capture_known(a):
+    """The line to run in the browser before capture_bookmarks.js, so it stops at bookmarks already stored."""
+    from . import accounts as A
+    root = vault_root()
+    state = load_state(root)
+    mine = A.owned_ids(root, A.resolve(root, a.account), state)
+    ids = [i for i in state["order"] if i in mine][:a.limit]
+    ids += [i for i in mine if i not in set(ids)][:max(0, a.limit - len(ids))]
+    print(f"window.__cyberbrain_known = {json.dumps(ids)};")
+
+
+def cmd_manual_sync(a):
+    from . import cloud
+    print(json.dumps(cloud.manual_options(vault_root()) if a.check else cloud.manual_sync(vault_root()),
+                     ensure_ascii=False, indent=2))
 
 
 def cmd_thread_candidates(a):
@@ -749,6 +773,10 @@ def main(argv=None):
     x.add_argument("--account", help="同步哪个账号（不写 = 主账号）")
     x.add_argument("--baseline", action="store_true", help="只记下这个账号现有的收藏、不导入，以后只同步新的")
     x.add_argument("--dry-run", action="store_true"); x.set_defaults(f=cmd_sync)
+    x = s.add_parser("manual-sync", help="用户说「同步一下」时用：现在就用 X 接口拉一次新收藏")
+    x.add_argument("--check", action="store_true", help="只看哪些同步方式现在能用，不同步"); x.set_defaults(f=cmd_manual_sync)
+    x = s.add_parser("capture-known", help="打印一行 JS：已存的收藏 id，浏览器脚本抓到它们就停")
+    x.add_argument("--account"); x.add_argument("--limit", type=int, default=300); x.set_defaults(f=cmd_capture_known)
     s.add_parser("media").set_defaults(f=cmd_media)
     x = s.add_parser("fill-articles"); x.add_argument("--dry-run", action="store_true"); x.set_defaults(f=cmd_fill_articles)
     x = s.add_parser("import-web"); x.add_argument("file"); x.add_argument("--account"); x.set_defaults(f=cmd_import)
@@ -792,6 +820,7 @@ def main(argv=None):
     x = s.add_parser("autosync-now"); x.set_defaults(f=cmd_autosync_now)
     x = s.add_parser("weekly"); x.add_argument("action", choices=["on", "off", "status"]); x.set_defaults(f=cmd_weekly)
     x = s.add_parser("import-capture"); x.add_argument("file", nargs="?"); x.add_argument("--limit", type=int)
+    x.add_argument("--force", action="store_true", help="没抓全也导入（确认收藏页已经到底时用）")
     x.add_argument("--account", help="这份收藏是哪个账号的（不写：看文件里记的登录账号，默认主账号）")
     x.set_defaults(f=cmd_import_capture)
     x = s.add_parser("config-set"); x.add_argument("key"); x.add_argument("value"); x.set_defaults(f=cmd_config)

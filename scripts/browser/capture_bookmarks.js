@@ -10,21 +10,43 @@
  * It reads only what the page already loads for its owner. It never posts,
  * likes, deletes or calls any write endpoint.
  *
+ * Two ways to run it:
+ *   - everything (first import): inject on https://x.com/i/bookmarks.
+ *   - only what is new (manual sync): first run the line that `xbrain capture-known` prints
+ *     (window.__cyberbrain_known = [ids already stored]), then inject this file on https://x.com/home.
+ *     It opens the bookmarks page itself, inside the same page, so the hook sees the newest bookmarks
+ *     too, and stops once it has scrolled past 20 stored bookmarks in a row.
+ *
  * Agent API (poll with the JS runner):
- *   window.__cyberbrain.status()   -> {count, scrolling, done, stalls, last_new_at, viewer}
+ *   window.__cyberbrain.status()   -> {count, new_count, reached_known, top_missed, scrolling, done, stalls, last_new_at, viewer}
+ *     new_count, reached_known: only with __cyberbrain_known. reached_known = false when done means the
+ *     capture is not complete: there may be new bookmarks further down.
+ *     top_missed: ids that were already on screen before the hook was in place and never came through it.
  *     viewer = {id, handle}: the X account logged in on this tab, i.e. whose bookmarks these are.
  *     With more than one X account, check it before saving: `xbrain import-capture` refuses a file
  *     whose viewer is not the account it is importing for.
  *   window.__cyberbrain.save()     -> downloads cyberbrain-bookmarks-<ts>.json, returns file name
  *   window.__cyberbrain.stop()
- * The newest ~20 bookmarks may load before the hook is in place; the X API
- * sync covers the newest ones, and import dedupes by id.
+ * Injected on the bookmarks page itself, the newest ~20 bookmarks may have loaded before the hook was in
+ * place: top_missed lists them. Inject on https://x.com/home instead to get them. Import dedupes by id.
  */
 (() => {
   if (window.__cyberbrain && window.__cyberbrain.version) return window.__cyberbrain.status();
   const items = new Map();               // id -> raw GraphQL tweet result, newest first
   let stalls = 0, scrolling = false, done = false, lastNewAt = Date.now(), timer = null;
-  const MAX_STALLS = 8, STEP_MS = 1200;
+  const MAX_STALLS = 8, STEP_MS = 1200, STOP_AFTER_KNOWN = 20;
+  const known = new Set((window.__cyberbrain_known || []).map(String));
+  const incremental = known.size > 0;
+  const alias = new Set();               // ids of the originals inside captured retweets (what the page links to)
+  let knownRun = 0, reachedKnown = false;
+  const onBookmarks = () => /^\/i\/bookmarks/.test(location.pathname);
+  const onScreen = () => [...document.querySelectorAll('article')].map((a) => {
+    const t = a.querySelector('a[href*="/status/"] time');
+    const m = t && (t.closest('a').getAttribute('href') || '').match(/\/status\/(\d+)/);
+    return m && m[1];
+  }).filter(Boolean);
+  const topIds = onBookmarks() ? onScreen() : [];
+  const topMissed = () => topIds.filter((id) => !items.has(id) && !alias.has(id) && !known.has(id));
 
   function idOf(r) {
     let t = r;
@@ -38,13 +60,20 @@
       if (Array.isArray(o)) { o.forEach(walk); return; }
       if (o.tweet_results && o.tweet_results.result) {
         const id = idOf(o.tweet_results.result);
-        if (id && !items.has(id)) items.set(id, o.tweet_results.result);
+        if (id && !items.has(id)) {
+          items.set(id, o.tweet_results.result);
+          const rt = JSON.stringify(o.tweet_results.result).match(/"retweeted_status_result":\{"result":\{.*?"rest_id":"(\d+)"/);
+          if (rt) alias.add(rt[1]);
+          knownRun = known.has(id) ? knownRun + 1 : 0;
+          if (incremental && knownRun >= Math.min(STOP_AFTER_KNOWN, known.size)) reachedKnown = true;
+        }
         return;                            // quoted tweets live inside the result; keep them nested
       }
       for (const k in o) walk(o[k]);
     })(json);
     if (items.size > before) { lastNewAt = Date.now(); stalls = 0; }
   }
+  const newCount = () => [...items.keys()].filter((id) => !known.has(id)).length;
   function viewer() {
     let id = null, handle = null;
     try {
@@ -86,6 +115,7 @@
 
   function tick() {
     if (!scrolling) return;
+    if (reachedKnown) { scrolling = false; done = true; return; }
     const h = document.documentElement.scrollHeight;
     window.scrollTo(0, h);
     stalls += 1;                           // reset by collect() when new items arrive
@@ -94,13 +124,14 @@
   }
 
   window.__cyberbrain = {
-    version: 2,
+    version: 3,
     viewer,
     status: () => {
       const now = viewer();
       const changed = !!(startViewer.id && now.id && startViewer.id !== now.id) ||
                       !!(startViewer.handle && now.handle && startViewer.handle.toLowerCase() !== now.handle.toLowerCase());
-      return { count: items.size, scrolling, done, stalls, last_new_at: new Date(lastNewAt).toISOString(),
+      return { count: items.size, ...(incremental ? { new_count: newCount(), reached_known: reachedKnown } : {}),
+               top_missed: topMissed(), scrolling, done, stalls, last_new_at: new Date(lastNewAt).toISOString(),
                viewer: startViewer.id || startViewer.handle ? startViewer : now, viewer_changed: changed };
     },
     start: () => { if (!scrolling) { scrolling = true; done = false; stalls = 0; tick(); } return window.__cyberbrain.status(); },
@@ -109,6 +140,7 @@
       const name = `cyberbrain-bookmarks-${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
       const v = startViewer.id || startViewer.handle ? startViewer : viewer();
       const blob = new Blob([JSON.stringify({ cyberbrain_capture: 2, viewer: v, saved_at: new Date().toISOString(),
+                                              incremental, reached_known: reachedKnown, top_missed: topMissed(),
                                               data: [...items.values()] })], { type: 'application/json' });
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob); a.download = name;
@@ -119,7 +151,15 @@
     _collect: collect,                     // for tests
   };
   const startViewer = viewer();            // whose bookmarks this capture holds (switching accounts reloads x.com)
-  // Reload the timeline through the hook: scroll to top, then start scrolling down.
+  if (!onBookmarks()) {
+    // Go to the bookmarks inside the running page (no reload), so its first request passes through the hook.
+    const link = document.querySelector('a[href="/i/bookmarks"]');
+    if (link) link.click();
+    else { history.pushState({}, '', '/i/bookmarks'); window.dispatchEvent(new PopStateEvent('popstate', { state: {} })); }
+    scrolling = true;
+    timer = setTimeout(tick, 3000);      // give the page time to load its first bookmarks
+    return window.__cyberbrain.status();
+  }
   window.scrollTo(0, 0);
   return window.__cyberbrain.start();
 })();

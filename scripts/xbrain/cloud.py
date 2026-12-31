@@ -83,7 +83,7 @@ def summary_line(root: Path, rec: dict) -> str:
         return f"{when} 同步出错：{rec['error'][:80]}"
     if rec.get("credits_depleted"):
         got = f"只拉到 {rec['new']} 条新收藏" if rec.get("new") else "这次没拉到新收藏"
-        return f"{when} X 接口额度用完了，{got}。充值后下一次会自动补上。"
+        return f"{when} X 接口额度用完了，{got}。充值后下一次会自动补上，急着看可以输入 /xbrain 说「同步一下」，用浏览器免费补。"
     s = f"{when} 新增 {rec.get('new', 0)} 条收藏"
     accs = rec.get("accounts") or []
     if len(accs) > 1:
@@ -111,7 +111,7 @@ def report(root: Path, rec: dict) -> str:
     if rec.get("credits_depleted"):
         got = f"这次只拉到 {rec['new']} 条新收藏" if rec.get("new") else "这次没有拉到新收藏"
         lines.append(f"- X 接口额度用完了：{got}。去 developer.x.com 充值后，"
-                     "下一次定时同步会从断点接着补，不会漏。")
+                     "下一次定时同步会从断点接着补，不会漏。急着看就跟管家说「同步一下」，选浏览器，免费。")
     else:
         lines.append(f"- 新收藏：{rec.get('new', 0)} 条")
     accs = rec.get("accounts") or []
@@ -155,6 +155,77 @@ def append_sync_log(root: Path, rec: dict):
     p.write_text(head + report(root, rec) + "\n\n" + body, encoding="utf-8")
 
 
+# ---------- manual sync (「同步一下」) ----------
+
+def credits_out(root: Path) -> bool:
+    """True while the last thing we know about the X credits is that they ran out. A later X sync that went
+    through (the user topped up and synced by hand) clears it."""
+    runs = load_runs(root)
+    if not runs or not runs[-1].get("credits_depleted"):
+        return bool((read_json(meta_dir(root) / "x_credits.json", {}) or {}).get("at"))
+    since = dt.datetime.fromisoformat(runs[-1]["started_at"])
+    return not any(not r.get("credits_depleted") and dt.datetime.fromisoformat(r["at"]) > since
+                   for r in load_state(root).get("runs", []))
+
+
+def manual_accounts(root: Path) -> list:
+    """Every connected account in this vault, also the ones with no schedule; not paused or half set up ones."""
+    from . import accounts as A
+    return [a for a in A.all_accounts(root) if a.get("role") == "primary"
+            or (a.get("merge") == "merge" and a.get("status") == "active")]
+
+
+def manual_options(root: Path) -> dict:
+    """Which ways of syncing by hand the 管家 can offer now. The browser always works; the X API needs setup."""
+    from . import tokenstore
+    todo = manual_accounts(root)
+    ready = bool((load_config(root).get("x") or {}).get("client_id")) and all(tokenstore.has_token(a, root) for a in todo)
+    return {"x_api_ready": ready, "credits_depleted": credits_out(root),
+            "accounts": [a.get("handle") for a in todo],
+            "options": ["x_api_then_browser", "browser", "x_api"] if ready else ["browser"]}
+
+
+def manual_sync(root: Path) -> dict:
+    """Pull new bookmarks through the X API now, on the user's Mac. Never raises. The vault is pushed right after:
+    refreshing the X token rotates it, and the cloud must get the new one."""
+    from .autosync import credits_path
+    from .backup import backup_if_enabled
+    from .sync import sync
+    from .x_api import XApiError
+    out = {"new": 0, "credits_depleted": False, "accounts": []}
+    if not manual_options(root)["x_api_ready"]:
+        return {**out, "error": "X 接口还没设置好，这次只能用浏览器"}
+    for acct in manual_accounts(root):
+        one = {"handle": acct.get("handle"), "new": 0}
+        out["accounts"].append(one)
+        if out["credits_depleted"]:              # one X app, one balance
+            one["credits_depleted"] = True
+            continue
+        try:
+            r = sync(root=root, account=None if acct.get("role") == "primary" else (acct.get("id") or acct.get("handle")))
+            one["new"] = r.get("new", 0)
+            if r.get("bookmarks_blocked"):
+                one["credits_depleted"] = out["credits_depleted"] = True
+        except XApiError as e:
+            if e.status == 402:
+                one["credits_depleted"] = out["credits_depleted"] = True
+            else:
+                one["error"] = str(e)[:200]
+        except (Exception, SystemExit) as e:
+            one["error"] = str(e)[:200]
+        out["new"] += one["new"]
+    if out["credits_depleted"]:
+        write_json(credits_path(root), {"at": _now().isoformat(), "bookmarks_blocked": True})
+        out["browser_for"] = [a["handle"] for a in out["accounts"] if a.get("credits_depleted")]
+    elif not any(a.get("error") for a in out["accounts"]):
+        credits_path(root).unlink(missing_ok=True)
+    out["backup"] = backup_if_enabled(root, f"manual sync new={out['new']}")
+    if out["backup"] and out["backup"].get("committed") and not out["backup"].get("pushed") and _origin(root):
+        p = _pull(root)          # the cloud pushed in the meantime: take that in, then push ours on top
+        out["backup"]["pushed"] = bool(p["ok"] and p.get("pushed_local"))
+    return out
+
+
 # ---------- the 管家's memory ----------
 
 def butler_memory(root: Path) -> dict:
@@ -184,7 +255,7 @@ def butler_memory(root: Path) -> dict:
                   "repo": c.get("repo") or _origin(root)},
         "recent_runs": [{"id": r["id"], "summary": summary_line(root, r)} for r in runs[-3:]],
         "unreported_runs": [{"id": r["id"], "report": report(root, r)} for r in unreported[-7:]],
-        "credits_depleted": bool(runs and runs[-1].get("credits_depleted")),
+        "credits_depleted": credits_out(root),
     })
     from . import accounts as A
     accs = A.summary(root)
@@ -203,7 +274,7 @@ def butler_memory(root: Path) -> dict:
         rules.append("已做过全量同步：不要再做全量同步，也不要建议做。用户要写稿、查收藏、出周刊，直接做。")
     if mode == "returning":
         rules.append("开场先讲 unreported_runs 里最近几次同步的情况（没有就用 recent_runs 一句话带过），再问今天想做什么。")
-        if not c.get("enabled"):
+        if not c.get("enabled") and (cfg.get("onboarding") or {}).get("cloud") != "off":     # "off" = already said no
             rules.append("云端定时同步还没设置：讲完同步情况后，用一句话问一次要不要设置（走第 6 步），用户说不要就记下，不再追问。")
     if len(accs) > 1 or setup:
         main = accs[0].get("handle")

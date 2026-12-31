@@ -8,7 +8,7 @@
 
 **一个 Claude Code 插件。装好后，管家「赛博大脑-X收藏管家」带你把 X 上的全部收藏搬进本地 Obsidian 知识库，逐条打分分类，写成互相链接的 wiki，生成一个能筛能搜的学习站，每天在云端自动同步新收藏、每周五出一期周刊，再从里面帮你写小红书、LinkedIn、X 的内容。**
 
-![version](https://img.shields.io/badge/version-0.11.1-blue?style=flat-square)
+![version](https://img.shields.io/badge/version-0.12.0-blue?style=flat-square)
 ![Claude Code plugin](https://img.shields.io/badge/Claude%20Code-plugin-blueviolet?style=flat-square)
 ![Python](https://img.shields.io/badge/Python-3.9%2B%20%C2%B7%20%E5%8F%AA%E7%94%A8%E6%A0%87%E5%87%86%E5%BA%93-green?style=flat-square)
 ![macOS](https://img.shields.io/badge/%E5%B7%B2%E6%B5%8B%E8%AF%95-macOS-lightgrey?style=flat-square)
@@ -181,7 +181,7 @@ claude --plugin-dir ~/projects/Cyberbrain
 
 整个引导大约 15 分钟（后台整理还会再跑一阵，收藏越多越久）。管家每条消息第一行都有进度条，比如 `▓▓░░░░░ 2/7 · 搬收藏`。
 
-**整个过程只在这几处问你**：每天几点同步（或者先不开）、Mac 多久拉一次新内容、要不要每周五出周刊、要不要现在写一篇内容。库放哪、视频清晰度、评分标准、主题分类都用默认值，事后告诉你。中途关掉 Claude 也没关系，进度记着，下次输入 `/cyberbrain:xbrain` 从断点接着走，已经搬过的收藏不会再搬一遍。
+**整个过程只在这几处问你**：要不要每天自动同步，要的话几点、Mac 多久拉一次新内容、要不要每周五出周刊、要不要现在写一篇内容。库放哪、视频清晰度、评分标准、主题分类都用默认值，事后告诉你。中途关掉 Claude 也没关系，进度记着，下次输入 `/cyberbrain:xbrain` 从断点接着走，已经搬过的收藏不会再搬一遍。
 
 | 步骤 | 做什么 | 你要做的事 | 大约多久 |
 | --- | --- | --- | --- |
@@ -207,7 +207,8 @@ claude --plugin-dir ~/projects/Cyberbrain
       - 回调地址（Callback URI）填 `http://127.0.0.1:8765/callback`
       - 权限选 **Read**
    4. 计费选 **Pay Per Use**（按量计费），充值你自己点，建议先充 $5。
-   5. 把 App 的 **Client ID** 给管家，它会存进你库里的配置。
+   5. 确认**自动充值（Auto-recharge）是关着的**。余额用完，自动同步就停下并提醒你，不会悄悄再扣钱。
+   6. 把 App 的 **Client ID** 给管家，它会存进你库里的配置。
 2. **授权**：管家运行 `xbrain x-login`，浏览器弹出 X 的授权页，你点「授权」。申请的权限只有读推文、读用户信息、读收藏（`tweet.read users.read bookmark.read offline.access`），不能发推、不能删东西。
 3. **补长文正文**：浏览器搬来的 X 长文章（Article）只有标题和摘要。管家先报价，几毛钱的话直接用接口补全正文，超过 $2 会先问你。
 4. **GitHub 私有仓库**：管家用 `gh` 在你的 GitHub 建一个私有仓库 `Cyberbrain-vault`，把库推上去（文字和图片进仓库，视频存成「发布」附件）。
@@ -237,6 +238,7 @@ claude --plugin-dir ~/projects/Cyberbrain
 | --- | --- |
 | 「打开学习站」 | 直接打开 `03_Output/site/index.html` |
 | 「现在拉一下最新的」 | 马上从 GitHub 拉一次云端的结果 |
+| 「同步一下」 | 马上拿新收藏。问你用哪种：先用 X API、没钱了再换浏览器，只用浏览器（免费），或只用 X API。用浏览器时，同步完之前不要关掉 Chrome 和收藏页 |
 | 「改同步时间」 | 问你新时间，改好云端定时任务 |
 | 「我收藏里关于 AI Agent 最值得看的 5 条」 | 从知识库里找，按评分给你 |
 | 「帮我写一篇小红书」/「写一个 X 推文串」 | 带你走 4 步：选平台 → 选题 → 写稿 → 定稿和发布说明 |
@@ -264,7 +266,7 @@ claude --plugin-dir ~/projects/Cyberbrain
 | `/cyberbrain:xbrain-weekly` | 把本周最有价值的收藏做成一期网页周刊 | 想马上出一期周刊 |
 | `/cyberbrain:xbrain-score` | 给还没评分的收藏打分、分主题，也可以重评某一条 | 有新收藏没评分，或觉得某条评分不对 |
 | `/cyberbrain:xbrain-ingest` | 把好收藏整理进 wiki，清理收集箱，回答关于收藏的问题，给库做体检 | 想整理、查收藏或体检 |
-| `/cyberbrain:xbrain-daily` | 在 Mac 上手动跑一遍每日流程：同步、评分、整理进 wiki、重建学习站 | 一般不用。开了云端同步后每天会自动跑；它会用 X 接口额度 |
+| `/cyberbrain:xbrain-daily` | 在 Mac 上手动跑一遍每日流程：同步、评分、整理进 wiki、重建学习站 | 一般不用。想手动同步，跟管家说「同步一下」 |
 
 命令后面可以直接接一句话，比如 `/cyberbrain:xbrain 帮我写一篇小红书`。
 
@@ -346,7 +348,7 @@ flowchart LR
 
 - **时间你定**：第一次设置时管家会问你每天几点同步，推荐晚上 11:30。以后说「改同步时间」随时能改。
 - **云端做完整套**：Claude Code 云端定时任务每天跑一次：只用 X 官方接口拉新收藏、下载图片视频、打分、写进 wiki、重建学习站，再把结果推到你的 GitHub 私有仓库。打分用的是你的 Claude 套餐用量。
-- **严格只走 X 接口**：浏览器只在第一次全量搬收藏时用。X 额度用完（402）时，同步停下、不花钱，Mac 上弹通知提醒你充值；充值后下一次定时同步会从断点接着补，不会漏。
+- **自动同步只走 X 接口**：浏览器只在第一次搬收藏，和你自己说「同步一下」并选了浏览器时用。X 额度用完（402）时，同步停下、不花钱，Mac 上弹通知提醒你充值；充值后下一次定时同步会从断点接着补，不会漏。
 - **Mac 打开时自动拉回**：`xbrain mac-setup` 装一个开机小任务（macOS LaunchAgent），开机登录时拉一次，之后 Mac 开着每隔几小时再拉一次。间隔由你选：每 3、6（推荐）、12 小时，或者只在开机时拉，以后说「改拉取频率」随时能改。你在 Obsidian 里写的「我的笔记」会先提交，和云端的改动合并，不会被覆盖。有新内容就重建学习站，右上角弹一条通知：新增几条、各等级几条、更新了哪些 wiki、周刊做好没有。
 - **完整记录**：每次同步的详细报告写在 `04_System/同步日志.md`，最新的在最上面。
 - **图片和视频**：图片（几百 MB）和笔记一起进仓库；视频（几 GB，有的单个超过 100MB，Git 放不下）存成仓库「发布」页面的附件，免费，单个最大 2GB。Mac 拉取时自动下载缺的视频。
@@ -471,7 +473,7 @@ Cyberbrain/
 - **X 不告诉我们「收藏时间」**，只有收藏顺序，所以学习站按**发帖时间**筛选；转推以原推的时间和作者为准。
 - **浏览器搬来的长文章只有标题和摘要**，正文要用接口补（第 6 步）。
 - **视频 Claude 看不了**，打分时只看正文和缩略图，会在点评里注明「视频未看」。
-- **每天同步只走 X 官方接口**：X 额度用完就停下提醒你充值，不会自动改用浏览器去抓。浏览器只在第一次搬全部收藏时用（和手动「补推文串」）。
+- **每天同步只走 X 官方接口**：X 额度用完就停下提醒你充值，不会自动改用浏览器去抓。急着看就说「同步一下」，选浏览器，免费。
 - **Mac 要开着才拉得回来**：云端做完的结果先放在 GitHub，等你的 Mac 开机或到了拉取时间才拉回来。
 - **视频不进 Git**：视频放在仓库的「发布」附件里，Mac 拉取时自动下载缺的。
 - **换云环境要重新粘贴一次密钥**：密钥存在云环境的设置里，换了环境新环境里也要加一次。
@@ -496,10 +498,10 @@ Cyberbrain/
 X 的收藏接口只返回最近的一部分，我们实测拿了 98 条就停了。浏览器在你登录着的收藏页里往下翻，能拿到全部。
 
 **浏览器抓取到一半不涨了？**
-管家会刷新页面、重新注入再跑一次。导入按 id 去重，重复跑没有副作用。第二次还不行，就先导入已抓到的，剩下的自动同步会补上。
+管家会刷新页面、重新注入再跑一次。导入按 id 去重，重复跑没有副作用。第二次还不行，就先导入已抓到的，过一会儿再搬一次。
 
 **没有 X 开发者账号 / 不想付费，还能用吗？**
-能。第一次全量搬收藏和打分、wiki、学习站、写内容都不需要 X 接口。只是不开每天同步，以后想同步新收藏时，让管家再用浏览器搬一次就行（按 id 去重）。
+能。第一次全量搬收藏和打分、wiki、学习站、写内容都不需要 X 接口。只是不开每天同步。以后想同步新收藏时，跟管家说「同步一下」，用浏览器免费拿，翻到已经存过的就停。
 
 **X 额度用完了会怎样？**
 那天的同步停下，一分钱不多花，Mac 上弹通知提醒你，下次输入 `/cyberbrain:xbrain` 管家也会说。去 [developer.x.com](https://developer.x.com) 充值后，下一次定时同步自动从断点接着补，这几天的收藏不会漏。
@@ -556,7 +558,9 @@ alias xbrain="python3 $PWD/scripts/xbrain_cli.py"
 | `xbrain status` | 是否初始化、存了几条、待评分几条、上次同步、引导进度 |
 | `xbrain x-login [--client-id <ID>] [--account new\|<账号>]` | 浏览器授权 X，只读；会认出授权的是哪个账号 |
 | `xbrain sync [--full] [--limit N] [--dry-run] [--account <账号>] [--baseline]` | 增量同步，这个账号连续 10 条已存才停；`--baseline` 只记下现有的、不导入 |
-| `xbrain import-capture [文件] [--account <账号>]` | 导入浏览器脚本存到「下载」里的 `cyberbrain-bookmarks-*.json`，核对是哪个账号的 |
+| `xbrain manual-sync [--check]` | 手动同步：现在就用 X 接口拉新收藏；`--check` 只看哪些方式能用 |
+| `xbrain capture-known [--account <账号>]` | 打印一行 JS，让浏览器脚本翻到已存的收藏就停 |
+| `xbrain import-capture [文件] [--account <账号>] [--force]` | 导入浏览器脚本存到「下载」里的 `cyberbrain-bookmarks-*.json`，核对是哪个账号的 |
 | `xbrain accounts [list\|add\|set\|split\|vaults]` | 连了哪些 X 账号、新账号设置到哪一步；`set <账号> --merge/--site/--full/--schedule`；`split` 给它单独建库 |
 | `xbrain import-web <文件>` | 导入 twitter-web-exporter 导出的 JSON |
 | `xbrain media` | 下载或补下载图片视频 |
@@ -602,6 +606,7 @@ sh tests/run_all.sh
 - `tests/test_pipeline.py`：用假的 X 接口跑一遍全流程，不联网。覆盖全量同步、增量同步停在正确位置、浏览器导入、评分校验、生成笔记和网站。
 - `tests/test_accounts.py`：多个 X 账号。覆盖新账号识别、重复推文只存一份（引用、转推同一条原推不算重复）、每个账号的停止规则互不干扰、授权对不上时一条不写、学习站按账号筛选和单独学习站、云端一起同步和单独时间、单独建库。
 - `tests/test_cloud.py`：每天的云端同步 → GitHub → Mac 拉回，和管家的记忆。用假的 X 接口、假的 GitHub 和本地 git 仓库，不联网。
+- `tests/test_capture.js`：浏览器脚本在假的收藏页上只拿新收藏，最新的不漏，翻到已存的就停。
 - `tests/test_site_ui.js`：用 Playwright 在真实浏览器里点学习站（需要 Node 和 `playwright`）。
 - GitHub Actions 每次推送都跑：macOS + Python 3.9，Ubuntu + Python 3.12。
 
